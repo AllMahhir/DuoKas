@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, RefreshCw, X } from 'lucide-react';
 import { DashboardView } from './components/DashboardView';
@@ -164,12 +164,17 @@ export default function App() {
     return store.addTransaction(payload);
   };
 
+  const handleSplashComplete = useCallback(() => {
+    setShowSplash(false);
+  }, []);
+
   return (
-    <div className="min-h-dvh dk-bg text-[var(--dk-text)]">
+    <div className="min-h-dvh dk-bg text-[var(--dk-text)] overflow-x-clip">
       {showSplash && (
         <SplashScreen
           theme={activeTheme}
-          onComplete={() => setShowSplash(false)}
+          isDataReady={!store.loading}
+          onComplete={handleSplashComplete}
         />
       )}
 
@@ -208,7 +213,7 @@ export default function App() {
             profiles={store.profiles}
           />
 
-          <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-14">
+          <main className="max-w-6xl mx-auto px-3.5 sm:px-6 py-4 sm:py-6 pb-[max(2.75rem,env(safe-area-inset-bottom))]">
             {/* Real-time error / disconnect alert */}
             <AnimatePresence>
               {store.syncError && (
@@ -314,20 +319,7 @@ export default function App() {
                     activeUser={activeUser}
                     profiles={store.profiles}
                     onUpdateProfileName={store.updateUserProfile}
-                    onUpdatePin={async (newPin) => {
-                      const res = await handleCreateOrUpdatePin(newPin);
-                      if (res.ok) {
-                        const { hashPin } = await import('./utils/format');
-                        const nextHash = await hashPin(newPin);
-                        setUnlockedHash(nextHash);
-                        try {
-                          localStorage.setItem(STORAGE_KEYS.UNLOCKED_PIN_HASH, nextHash);
-                        } catch {
-                          // ignore
-                        }
-                      }
-                      return res;
-                    }}
+                    onUpdatePin={handleCreateOrUpdatePin}
                     transactions={store.transactions}
                     goals={store.goals}
                     contributions={store.contributions}

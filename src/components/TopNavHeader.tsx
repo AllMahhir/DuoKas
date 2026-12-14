@@ -122,10 +122,10 @@ export const TopNavHeader: React.FC<TopNavHeaderProps> = ({
   })();
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--dk-border)] bg-[var(--dk-bg)]/88 backdrop-blur-md">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+    <header className="sticky top-0 z-40 border-b border-[var(--dk-border)] bg-[var(--dk-bg)]/88 backdrop-blur-md pt-[env(safe-area-inset-top)]">
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Square corner navigation button + DuoKas Brand */}
-        <div className="flex items-center gap-3 relative" ref={menuContainerRef}>
+        <div className="flex items-center gap-2.5 sm:gap-3 relative min-w-0" ref={menuContainerRef}>
           <button
             type="button"
             onClick={() => setMenuOpen((prev) => !prev)}
@@ -159,7 +159,7 @@ export const TopNavHeader: React.FC<TopNavHeaderProps> = ({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8, scale: 0.96 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="absolute left-0 top-14 w-72 sm:w-80 dk-surface border border-[var(--dk-border)] rounded-2xl shadow-xl p-2 z-50"
+                className="absolute left-0 top-13 sm:top-14 w-[calc(100vw-1.5rem)] max-w-[320px] dk-surface border border-[var(--dk-border)] rounded-2xl shadow-xl p-2 z-50"
               >
                 <div className="px-3 py-2 mb-1 border-b border-[var(--dk-border)] flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--dk-text-subtle)]">
@@ -226,16 +226,17 @@ export const TopNavHeader: React.FC<TopNavHeaderProps> = ({
           </AnimatePresence>
         </div>
 
-        {/* Right: Real-time sync indicator + Active user quick switch */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        {/* Right: Real-time sync indicator + Locked user badge */}
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           <button
             type="button"
             onClick={onRefreshSync}
-            title="Status sinkronisasi database"
-            className="dk-tactile h-10 px-2.5 sm:px-3 rounded-xl border border-[var(--dk-border)] dk-surface flex items-center gap-2 text-xs font-medium cursor-pointer"
+            title={`Status sinkronisasi: ${syncMeta.label}`}
+            aria-label={`Status sinkronisasi: ${syncMeta.label}`}
+            className="dk-tactile h-10 min-w-[40px] px-2.5 sm:px-3 rounded-xl border border-[var(--dk-border)] dk-surface flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-medium cursor-pointer"
           >
             <span className={`w-2 h-2 rounded-full shrink-0 ${syncMeta.dotClass}`} />
-            <span className={`whitespace-nowrap ${syncMeta.textClass}`}>
+            <span className={`hidden min-[400px]:inline whitespace-nowrap ${syncMeta.textClass}`}>
               {syncMeta.label}
             </span>
             {syncStatus === 'error' && <RefreshCw className="w-3.5 h-3.5 text-red-500" />}
@@ -243,10 +244,10 @@ export const TopNavHeader: React.FC<TopNavHeaderProps> = ({
 
           <div
             title="Identitas pengguna terkunci permanen di perangkat ini"
-            className="h-10 px-3 rounded-xl border border-[var(--dk-border)] dk-surface flex items-center gap-2 text-xs font-semibold select-none"
+            className="h-10 px-2.5 sm:px-3 rounded-xl border border-[var(--dk-border)] dk-surface flex items-center gap-1.5 sm:gap-2 text-xs font-semibold select-none"
           >
             <Lock className="w-3.5 h-3.5 shrink-0" style={{ color: theme.from }} />
-            <span className="max-w-[96px] sm:max-w-[140px] truncate whitespace-nowrap">
+            <span className="max-w-[78px] sm:max-w-[140px] truncate whitespace-nowrap">
               {activeName}
             </span>
           </div>

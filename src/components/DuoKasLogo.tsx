@@ -8,9 +8,9 @@ interface DuoKasLogoProps {
 }
 
 /**
- * Refined pure geometric SVG logo for DuoKas.
- * Two precision-beveled interlocking vessels symbolizing 2 users,
- * unified by a geometric piggy-bank vault silhouette & coin-slot accent.
+ * Pure geometric SVG logo for DuoKas.
+ * Two balanced interlocking geometric capsules representing 2 partners,
+ * unified around a central faceted coin and top piggy-bank coin slot.
  * Strictly zero text or letters inside the emblem.
  */
 export const DuoKasLogo: React.FC<DuoKasLogoProps> = ({
@@ -31,79 +31,97 @@ export const DuoKasLogo: React.FC<DuoKasLogoProps> = ({
       className={className}
     >
       <defs>
-        <linearGradient id={`${gradId}-primary`} x1="6" y1="8" x2="58" y2="56" gradientUnits="userSpaceOnUse">
+        <linearGradient
+          id={`${gradId}-left`}
+          x1="8"
+          y1="14"
+          x2="56"
+          y2="52"
+          gradientUnits="userSpaceOnUse"
+        >
           <stop offset="0%" stopColor={theme.from} />
           <stop offset="100%" stopColor={theme.to} />
         </linearGradient>
-        <linearGradient id={`${gradId}-secondary`} x1="58" y1="12" x2="10" y2="54" gradientUnits="userSpaceOnUse">
+        <linearGradient
+          id={`${gradId}-right`}
+          x1="56"
+          y1="14"
+          x2="8"
+          y2="52"
+          gradientUnits="userSpaceOnUse"
+        >
           <stop offset="0%" stopColor={theme.to} />
-          <stop offset="100%" stopColor={theme.from} stopOpacity="0.82" />
+          <stop offset="100%" stopColor={theme.from} stopOpacity="0.88" />
         </linearGradient>
-        <linearGradient id={`${gradId}-coin`} x1="26" y1="8" x2="38" y2="42" gradientUnits="userSpaceOnUse">
+        <linearGradient
+          id={`${gradId}-coin`}
+          x1="24"
+          y1="10"
+          x2="40"
+          y2="46"
+          gradientUnits="userSpaceOnUse"
+        >
           <stop offset="0%" stopColor={theme.to} />
           <stop offset="100%" stopColor={theme.from} />
         </linearGradient>
       </defs>
 
-      {/* Subtle architectural backing plate */}
+      {/* Architectural squircle backing plate */}
       <rect
         x="4"
         y="4"
         width="56"
         height="56"
         rx="16"
-        fill={`url(#${gradId}-primary)`}
-        fillOpacity="0.1"
+        fill={`url(#${gradId}-left)`}
+        fillOpacity="0.12"
       />
 
-      {/* Geometric piggy-bank top coin-slot */}
+      {/* Piggy-bank top coin slot (centered, balanced clearance) */}
       <rect
-        x="23"
-        y="9.5"
-        width="18"
-        height="3.6"
-        rx="1.8"
-        fill={`url(#${gradId}-primary)`}
+        x="22"
+        y="11"
+        width="20"
+        height="4"
+        rx="2"
+        fill={`url(#${gradId}-coin)`}
       />
 
-      {/* Left geometric interlocking module (User 1) */}
-      <path
-        d="M11 26C11 20.4772 15.4772 16 21 16H31.5C34.5376 16 37 18.4624 37 21.5V39.5C37 44.1944 33.1944 48 28.5 48H19C14.5817 48 11 44.4183 11 40V26Z"
-        fill={`url(#${gradId}-primary)`}
-        fillOpacity="0.14"
-        stroke={`url(#${gradId}-primary)`}
-        strokeWidth="3.8"
-        strokeLinejoin="round"
+      {/* Left interlocking geometric vessel (User 1) */}
+      <rect
+        x="10.5"
+        y="20.5"
+        width="27.5"
+        height="27.5"
+        rx="9.5"
+        fill={`url(#${gradId}-left)`}
+        fillOpacity="0.15"
+        stroke={`url(#${gradId}-left)`}
+        strokeWidth="4.2"
       />
 
-      {/* Right geometric interlocking module (User 2) + subtle geometric piggy snout bevel */}
-      <path
-        d="M53 38C53 43.5228 48.5228 48 43 48H32.5C29.4624 48 27 45.5376 27 42.5V24.5C27 19.8056 30.8056 16 35.5 16H45C49.4183 16 53 19.5817 53 24V38Z"
-        fill={`url(#${gradId}-secondary)`}
-        fillOpacity="0.14"
-        stroke={`url(#${gradId}-secondary)`}
-        strokeWidth="3.8"
-        strokeLinejoin="round"
+      {/* Right interlocking geometric vessel (User 2) */}
+      <rect
+        x="26"
+        y="20.5"
+        width="27.5"
+        height="27.5"
+        rx="9.5"
+        fill={`url(#${gradId}-right)`}
+        fillOpacity="0.15"
+        stroke={`url(#${gradId}-right)`}
+        strokeWidth="4.2"
       />
 
-      {/* Geometric ear/notch accent on upper-left & coin-slot drop */}
-      <path
-        d="M17.5 16L20.5 11.8C21.1 11 22.3 11.2 22.6 12.2L23.5 16"
-        stroke={`url(#${gradId}-primary)`}
-        strokeWidth="2.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-
-      {/* Central faceted coin diamond locking both vessels together */}
+      {/* Central faceted coin locking both vessels together */}
       <polygon
-        points="32,22.5 39.5,32 32,41.5 24.5,32"
+        points="32,25 39,34.25 32,43.5 25,34.25"
         fill={`url(#${gradId}-coin)`}
       />
       <polygon
-        points="32,26 36.2,32 32,38 27.8,32"
+        points="32,28.4 35.8,34.25 32,40.1 28.2,34.25"
         fill="#FFFFFF"
-        fillOpacity="0.32"
+        fillOpacity="0.34"
       />
     </svg>
   );

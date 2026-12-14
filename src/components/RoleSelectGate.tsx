@@ -24,12 +24,12 @@ export const RoleSelectGate: React.FC<RoleSelectGateProps> = ({
   const selectedName = selected === 'user_1' ? user1Name : user2Name;
 
   return (
-    <div className="min-h-dvh flex items-center justify-center p-4 dk-bg">
+    <div className="min-h-dvh w-full flex flex-col items-center justify-center p-3 sm:p-4 dk-bg pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full max-w-md dk-surface border border-[var(--dk-border)] rounded-3xl p-6 sm:p-8 shadow-sm"
+        className="my-auto w-full max-w-md dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-8 shadow-sm"
       >
         <div className="flex flex-col items-center text-center">
           <div className="flex items-center gap-2.5 mb-5">

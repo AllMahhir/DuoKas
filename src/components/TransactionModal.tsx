@@ -138,8 +138,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             exit={{ opacity: 0, y: 24, scale: 0.98 }}
             transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-lg dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl max-h-[92dvh] overflow-y-auto"
+            className="w-full sm:max-w-lg dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[92dvh] overflow-y-auto"
           >
+            <div className="sm:hidden w-10 h-1.5 rounded-full bg-[var(--dk-border)] mx-auto mb-3.5" aria-hidden="true" />
             <div className="flex items-center justify-between mb-5">
               <div>
                 <h2 className="text-lg font-bold tracking-tight">
@@ -202,7 +203,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     onChange={(e) => setAmountInput(formatNumberInput(e.target.value))}
                     placeholder="0"
                     className="w-full h-13 pl-11 pr-4 rounded-2xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-lg font-bold font-mono-num focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-                    autoFocus
                   />
                 </div>
               </div>
@@ -220,7 +220,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         key={cat}
                         type="button"
                         onClick={() => setCategory(cat)}
-                        className={`dk-tactile min-h-[42px] px-2.5 py-2 rounded-xl border text-xs font-semibold text-center cursor-pointer truncate ${
+                        className={`dk-tactile min-h-[44px] px-2.5 py-2 rounded-xl border text-xs font-semibold text-center cursor-pointer truncate ${
                           selected
                             ? 'text-white border-transparent'
                             : 'border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-[var(--dk-text-muted)] hover:text-[var(--dk-text)]'

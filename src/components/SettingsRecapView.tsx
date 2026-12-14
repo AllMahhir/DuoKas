@@ -255,12 +255,12 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2.5">
             <select
               aria-label="Pilih bulan rekap"
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(Number(e.target.value))}
-              className="h-11 px-3.5 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-sm font-medium"
+              className="w-full lg:w-auto h-11 px-3 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-sm font-medium"
             >
               {MONTH_NAMES_ID.map((m, idx) => (
                 <option key={m} value={idx}>
@@ -273,7 +273,7 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
               aria-label="Pilih tahun rekap"
               value={selectedYear}
               onChange={(e) => setSelectedYear(Number(e.target.value))}
-              className="h-11 px-3.5 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-sm font-medium"
+              className="w-full lg:w-auto h-11 px-3 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-sm font-medium"
             >
               {availableYears.map((y) => (
                 <option key={y} value={y}>
@@ -285,19 +285,19 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
             <button
               type="button"
               onClick={handleDownloadPdf}
-              className="dk-tactile h-11 px-4 rounded-xl text-white text-sm font-semibold flex items-center gap-2 shadow-sm cursor-pointer whitespace-nowrap"
+              className="dk-tactile w-full lg:w-auto h-11 px-3 sm:px-4 rounded-xl text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap"
               style={{ background: theme.gradient }}
             >
-              <FileText className="w-4 h-4" />
-              <span>Unduh Laporan PDF</span>
+              <FileText className="w-4 h-4 shrink-0" />
+              <span>Unduh PDF</span>
             </button>
 
             <button
               type="button"
               onClick={handleDownloadCsv}
-              className="dk-tactile h-11 px-4 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] hover:bg-[var(--dk-surface-hover)] text-sm font-semibold flex items-center gap-2 cursor-pointer whitespace-nowrap"
+              className="dk-tactile w-full lg:w-auto h-11 px-3 sm:px-4 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] hover:bg-[var(--dk-surface-hover)] text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
             >
-              <FileSpreadsheet className="w-4 h-4" />
+              <FileSpreadsheet className="w-4 h-4 shrink-0" />
               <span>Ekspor CSV</span>
             </button>
           </div>

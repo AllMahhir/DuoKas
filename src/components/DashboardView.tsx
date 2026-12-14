@@ -93,7 +93,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-        className="relative overflow-hidden rounded-3xl p-6 sm:p-8 text-white shadow-lg"
+        className="relative overflow-hidden rounded-3xl p-5 sm:p-8 text-white shadow-lg"
         style={{ background: theme.gradient }}
       >
         {/* Subtle geometric overlay */}
@@ -106,36 +106,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="absolute right-12 -bottom-16 w-40 h-40 rotate-45 rounded-3xl bg-white/10 pointer-events-none"
         />
 
-        <div className="relative flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-          <div>
+        <div className="relative flex flex-col lg:flex-row lg:items-end justify-between gap-5 sm:gap-6">
+          <div className="min-w-0">
             <p className="text-xs sm:text-sm font-semibold text-white/80">
               Total Tabungan Bersama
             </p>
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold font-mono-num tracking-tight mt-2 text-balance">
+            <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold font-mono-num tracking-tight mt-1.5 sm:mt-2 text-balance">
               {formatRupiah(totalSharedSavings)}
             </h1>
-            <p className="text-xs sm:text-sm text-white/80 mt-2.5">
+            <p className="text-xs sm:text-sm text-white/80 mt-2">
               {goals.length > 0
                 ? `${goals.length} target aktif · Total target ${formatRupiah(totalSavingsTarget)}`
                 : 'Belum ada target tabungan dibuat'}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={onOpenNewTransaction}
-              className="dk-tactile h-12 px-5 rounded-2xl bg-white text-slate-900 font-bold text-sm flex items-center gap-2 shadow-sm cursor-pointer whitespace-nowrap"
+              className="dk-tactile h-12 px-3 sm:px-5 rounded-2xl bg-white text-slate-900 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 shadow-sm cursor-pointer whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4 shrink-0" />
               <span>Catat Transaksi</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('savings')}
-              className="dk-tactile h-12 px-5 rounded-2xl bg-white/18 hover:bg-white/26 text-white font-semibold text-sm flex items-center gap-2 backdrop-blur-sm cursor-pointer whitespace-nowrap"
+              className="dk-tactile h-12 px-3 sm:px-5 rounded-2xl bg-white/18 hover:bg-white/26 text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 backdrop-blur-sm cursor-pointer whitespace-nowrap"
             >
-              <PiggyBank className="w-4 h-4" />
+              <PiggyBank className="w-4 h-4 shrink-0" />
               <span>Setor Tabungan</span>
             </button>
           </div>
@@ -200,31 +200,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1 text-xs text-[var(--dk-text-subtle)]">
+                <div className="grid grid-cols-1 min-[440px]:grid-cols-3 gap-2.5 sm:gap-3">
+                  <div className="min-w-0 flex items-center justify-between min-[440px]:block">
+                    <div className="flex items-center gap-1.5 text-xs text-[var(--dk-text-subtle)]">
                       <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                      <span className="truncate">Pemasukan</span>
+                      <span>Pemasukan</span>
                     </div>
-                    <p className="text-xs sm:text-sm font-bold font-mono-num text-emerald-600 dark:text-emerald-400 mt-1 truncate">
+                    <p className="text-xs sm:text-sm font-bold font-mono-num text-emerald-600 dark:text-emerald-400 min-[440px]:mt-1">
                       {formatRupiah(u.stats.income)}
                     </p>
                   </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1 text-xs text-[var(--dk-text-subtle)]">
+                  <div className="min-w-0 flex items-center justify-between min-[440px]:block">
+                    <div className="flex items-center gap-1.5 text-xs text-[var(--dk-text-subtle)]">
                       <ArrowUpRight className="w-3.5 h-3.5 text-red-500 shrink-0" />
-                      <span className="truncate">Pengeluaran</span>
+                      <span>Pengeluaran</span>
                     </div>
-                    <p className="text-xs sm:text-sm font-bold font-mono-num text-red-600 dark:text-red-400 mt-1 truncate">
+                    <p className="text-xs sm:text-sm font-bold font-mono-num text-red-600 dark:text-red-400 min-[440px]:mt-1">
                       {formatRupiah(u.stats.expense)}
                     </p>
                   </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1 text-xs text-[var(--dk-text-subtle)]">
+                  <div className="min-w-0 flex items-center justify-between min-[440px]:block">
+                    <div className="flex items-center gap-1.5 text-xs text-[var(--dk-text-subtle)]">
                       <PiggyBank className="w-3.5 h-3.5 shrink-0" style={{ color: theme.from }} />
-                      <span className="truncate">Tabungan</span>
+                      <span>Tabungan</span>
                     </div>
-                    <p className="text-xs sm:text-sm font-bold font-mono-num mt-1 truncate">
+                    <p className="text-xs sm:text-sm font-bold font-mono-num min-[440px]:mt-1">
                       {formatRupiah(u.stats.saved)}
                     </p>
                   </div>
@@ -275,7 +275,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 const collected = contributions
                   .filter((c) => c.goal_id === goal.id)
                   .reduce((acc, c) => acc + c.amount, 0);
-                const pct = Math.min(100, Math.round((collected / goal.target_amount) * 100));
+                const pct =
+                  collected >= goal.target_amount
+                    ? 100
+                    : Math.min(99, Math.floor((collected / goal.target_amount) * 100));
 
                 return (
                   <div

@@ -99,7 +99,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         <button
           type="button"
           onClick={onOpenNew}
-          className="dk-tactile h-12 px-5 rounded-2xl text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+          className="dk-tactile w-full sm:w-auto h-12 px-5 rounded-2xl text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
           style={{ background: theme.gradient }}
         >
           <Plus className="w-4 h-4" />
@@ -109,9 +109,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
       {/* Filters bar */}
       <div className="dk-surface border border-[var(--dk-border)] rounded-3xl p-4 sm:p-5 space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {/* User segmented filter */}
-          <div>
+          <div className="col-span-2 lg:col-span-1">
             <span className="block text-xs font-semibold text-[var(--dk-text-subtle)] mb-1.5">
               Pengguna
             </span>
@@ -141,7 +141,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           </div>
 
           {/* Type segmented filter */}
-          <div>
+          <div className="col-span-2 lg:col-span-1">
             <span className="block text-xs font-semibold text-[var(--dk-text-subtle)] mb-1.5">
               Jenis
             </span>
@@ -304,7 +304,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                           type="button"
                           onClick={() => onEdit(tx)}
                           aria-label="Edit transaksi"
-                          className="dk-tactile w-10 h-10 rounded-xl border border-[var(--dk-border)] flex items-center justify-center text-[var(--dk-text-muted)] hover:text-[var(--dk-text)] hover:bg-[var(--dk-bg-alt)] cursor-pointer"
+                          className="dk-tactile w-11 h-11 rounded-xl border border-[var(--dk-border)] flex items-center justify-center text-[var(--dk-text-muted)] hover:text-[var(--dk-text)] hover:bg-[var(--dk-bg-alt)] cursor-pointer"
                         >
                           <Pencil className="w-4 h-4" />
                         </button>
@@ -312,7 +312,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                           type="button"
                           onClick={() => setConfirmDeleteTx(tx)}
                           aria-label="Hapus transaksi"
-                          className="dk-tactile w-10 h-10 rounded-xl border border-[var(--dk-border)] flex items-center justify-center text-red-500 hover:bg-red-500/10 cursor-pointer"
+                          className="dk-tactile w-11 h-11 rounded-xl border border-[var(--dk-border)] flex items-center justify-center text-red-500 hover:bg-red-500/10 cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

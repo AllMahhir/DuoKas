@@ -263,7 +263,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
         <button
           type="button"
           onClick={openNewGoalModal}
-          className="dk-tactile h-12 px-5 rounded-2xl text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+          className="dk-tactile w-full sm:w-auto h-12 px-5 rounded-2xl text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
           style={{ background: theme.gradient }}
         >
           <Plus className="w-4 h-4" />
@@ -304,7 +304,10 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
               .filter((c) => c.user_id === 'user_2')
               .reduce((acc, c) => acc + c.amount, 0);
 
-            const pct = Math.min(100, Math.round((collected / goal.target_amount) * 100));
+            const pct =
+              collected >= goal.target_amount
+                ? 100
+                : Math.min(99, Math.floor((collected / goal.target_amount) * 100));
             const u1Pct = collected > 0 ? Math.round((u1Total / collected) * 100) : 0;
             const u2Pct = collected > 0 ? 100 - u1Pct : 0;
             const remaining = Math.max(0, goal.target_amount - collected);
@@ -454,14 +457,14 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                 </div>
 
                 {/* Actions row */}
-                <div className="mt-5 flex items-center gap-2.5">
+                <div className="mt-5 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => openDepositModal(goal)}
-                    className="dk-tactile flex-1 h-11 px-4 rounded-xl text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                    className="dk-tactile flex-1 h-11 px-3 sm:px-4 rounded-xl text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 sm:gap-2 shadow-sm cursor-pointer whitespace-nowrap"
                     style={{ background: theme.gradient }}
                   >
-                    <Plus className="w-4 h-4" />
+                    <Plus className="w-4 h-4 shrink-0" />
                     <span>Setor Tabungan</span>
                   </button>
 
@@ -473,7 +476,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                         [goal.id]: !prev[goal.id],
                       }))
                     }
-                    className="dk-tactile h-11 px-3.5 rounded-xl border border-[var(--dk-border)] text-xs font-semibold flex items-center gap-1.5 hover:bg-[var(--dk-surface-hover)] cursor-pointer whitespace-nowrap"
+                    className="dk-tactile h-11 px-3 sm:px-3.5 rounded-xl border border-[var(--dk-border)] text-xs font-semibold flex items-center gap-1.5 hover:bg-[var(--dk-surface-hover)] cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <span>Riwayat ({goalContribs.length})</span>
                     {isExpanded ? (
@@ -526,7 +529,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                                         type="button"
                                         onClick={() => openEditContribModal(goal, c)}
                                         aria-label="Edit setoran"
-                                        className="dk-tactile w-8 h-8 rounded-lg border border-[var(--dk-border)] flex items-center justify-center text-[var(--dk-text-muted)] hover:bg-[var(--dk-bg-alt)] cursor-pointer"
+                                        className="dk-tactile w-10 h-10 rounded-xl border border-[var(--dk-border)] flex items-center justify-center text-[var(--dk-text-muted)] hover:bg-[var(--dk-bg-alt)] cursor-pointer"
                                       >
                                         <Pencil className="w-3.5 h-3.5" />
                                       </button>
@@ -534,7 +537,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                                         type="button"
                                         onClick={() => setDeleteContribTarget(c)}
                                         aria-label="Hapus setoran"
-                                        className="dk-tactile w-8 h-8 rounded-lg border border-[var(--dk-border)] flex items-center justify-center text-red-500 hover:bg-red-500/10 cursor-pointer"
+                                        className="dk-tactile w-10 h-10 rounded-xl border border-[var(--dk-border)] flex items-center justify-center text-red-500 hover:bg-red-500/10 cursor-pointer"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
                                       </button>
@@ -570,8 +573,9 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 20 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl"
+              className="w-full sm:max-w-md dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[90dvh] overflow-y-auto"
             >
+              <div className="sm:hidden w-10 h-1.5 rounded-full bg-[var(--dk-border)] mx-auto mb-3.5" aria-hidden="true" />
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-bold">
                   {editingGoal ? 'Edit Target Tabungan' : 'Target Tabungan Baru'}
@@ -598,7 +602,6 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                     placeholder="Contoh: Dana Darurat, Liburan Bali"
                     maxLength={80}
                     className="w-full h-11 px-3.5 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-                    autoFocus
                   />
                 </div>
 
@@ -665,8 +668,9 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 20 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl"
+              className="w-full sm:max-w-md dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[90dvh] overflow-y-auto"
             >
+              <div className="sm:hidden w-10 h-1.5 rounded-full bg-[var(--dk-border)] mx-auto mb-3.5" aria-hidden="true" />
               <div className="flex items-center justify-between mb-4">
                 <div className="min-w-0">
                   <h2 className="text-lg font-bold truncate">
@@ -763,7 +767,6 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                       onChange={(e) => setContribAmountInput(formatNumberInput(e.target.value))}
                       placeholder="500.000"
                       className="w-full h-12 pl-11 pr-4 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-lg font-bold font-mono-num focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-                      autoFocus
                     />
                   </div>
                 </div>

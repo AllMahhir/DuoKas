@@ -148,18 +148,21 @@ export function useDuoKasStore() {
       setAppSettings((settingsRes.data as AppSettings | null) ?? null);
 
       const loadedProfiles = (profilesRes.data as UserProfile[] | null) ?? [];
-      if (loadedProfiles.length === 0) {
-        // Seed default profiles if table was created empty
-        await supabase
+      const missingProfiles = DEFAULT_PROFILES.filter(
+        (def) => !loadedProfiles.some((p) => p.id === def.id)
+      );
+      if (missingProfiles.length > 0) {
+        const { error: seedError } = await supabase
           .from('users_profile')
           .upsert(
-            [
-              { id: 'user_1', display_name: 'Pengguna 1' },
-              { id: 'user_2', display_name: 'Pengguna 2' },
-            ],
+            missingProfiles.map((p) => ({ id: p.id, display_name: p.display_name })),
             { onConflict: 'id' }
           );
-        setProfiles(DEFAULT_PROFILES);
+        if (seedError) throw seedError;
+        const merged = [...loadedProfiles, ...missingProfiles].sort((a, b) =>
+          a.id.localeCompare(b.id)
+        );
+        setProfiles(merged);
       } else {
         setProfiles(loadedProfiles);
       }
