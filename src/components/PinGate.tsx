@@ -7,9 +7,12 @@ import { DuoKasLogo } from './DuoKasLogo';
 
 interface PinGateProps {
   theme: GradientTheme;
+  roomCode?: string;
+  roomName?: string;
   hasExistingPin: boolean;
   syncError?: string | null;
   onRetrySync?: () => void;
+  onLeaveRoom?: () => void;
   onVerifyPin: (pin: string) => Promise<boolean>;
   onCreatePin: (pin: string) => Promise<MutationResult>;
   onUnlocked: () => void;
@@ -17,9 +20,12 @@ interface PinGateProps {
 
 export const PinGate: React.FC<PinGateProps> = ({
   theme,
+  roomCode,
+  roomName,
   hasExistingPin,
   syncError,
   onRetrySync,
+  onLeaveRoom,
   onVerifyPin,
   onCreatePin,
   onUnlocked,
@@ -156,6 +162,11 @@ export const PinGate: React.FC<PinGateProps> = ({
           </div>
 
           <h1 className="text-base sm:text-xl font-bold tracking-tight text-balance">{title}</h1>
+          {roomCode && (
+            <p className="text-xs font-semibold text-[var(--dk-text-muted)] mt-1">
+              {roomName || 'Room'} · Kode <span className="font-mono-num">{roomCode}</span>
+            </p>
+          )}
           <p className="text-xs sm:text-sm text-[var(--dk-text-subtle)] mt-1 max-w-xs leading-snug sm:leading-relaxed">
             {subtitle}
           </p>
@@ -191,7 +202,9 @@ export const PinGate: React.FC<PinGateProps> = ({
               <p>{error || syncError}</p>
               {((error || syncError || '').toLowerCase().includes('permission') ||
                 (error || syncError || '').toLowerCase().includes('relation') ||
-                (error || syncError || '').toLowerCase().includes('does not exist')) && (
+                (error || syncError || '').toLowerCase().includes('does not exist') ||
+                (error || syncError || '').toLowerCase().includes('schema cache') ||
+                (error || syncError || '').toLowerCase().includes('could not find')) && (
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <button
                     type="button"
@@ -295,6 +308,16 @@ export const PinGate: React.FC<PinGateProps> = ({
               ? 'Lanjut Konfirmasi'
               : 'Simpan & Masuk'}
           </button>
+
+          {onLeaveRoom && (
+            <button
+              type="button"
+              onClick={onLeaveRoom}
+              className="mt-3 text-xs font-semibold text-[var(--dk-text-subtle)] hover:text-[var(--dk-text)] underline underline-offset-4 cursor-pointer py-1.5"
+            >
+              Kembali ke Lobby / Ganti Room
+            </button>
+          )}
         </div>
       </motion.div>
     </div>

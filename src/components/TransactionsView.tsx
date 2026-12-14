@@ -14,6 +14,7 @@ import {
   getMonthYearKey,
   MONTH_NAMES_ID,
 } from '../utils/format';
+import { DeleteConfirmModal } from './DeleteConfirmModal';
 
 interface TransactionsViewProps {
   theme: GradientTheme;
@@ -40,7 +41,6 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [monthFilter, setMonthFilter] = useState<number | 'all'>(now.getMonth());
   const [yearFilter, setYearFilter] = useState<number | 'all'>(now.getFullYear());
   const [confirmDeleteTx, setConfirmDeleteTx] = useState<Transaction | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   const user1 = profiles.find((p) => p.id === 'user_1')?.display_name ?? 'Pengguna 1';
   const user2 = profiles.find((p) => p.id === 'user_2')?.display_name ?? 'Pengguna 2';
@@ -74,16 +74,6 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       .reduce((acc, t) => acc + t.amount, 0);
     return { income, expense, net: income - expense };
   }, [filtered]);
-
-  const handleConfirmDelete = async () => {
-    if (!confirmDeleteTx) return;
-    setDeleting(true);
-    const res = await onDelete(confirmDeleteTx.id);
-    setDeleting(false);
-    if (res.ok) {
-      setConfirmDeleteTx(null);
-    }
-  };
 
   return (
     <div className="space-y-5">
@@ -326,49 +316,28 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         )}
       </div>
 
-      {/* Delete confirmation modal */}
-      {confirmDeleteTx && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-          onClick={() => !deleting && setConfirmDeleteTx(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm dk-surface border border-[var(--dk-border)] rounded-3xl p-6 shadow-2xl"
-          >
-            <h3 className="text-base font-bold">Hapus Transaksi?</h3>
-            <p className="text-sm text-[var(--dk-text-subtle)] mt-2">
-              Transaksi{' '}
-              <strong className="text-[var(--dk-text)]">
-                {confirmDeleteTx.note || confirmDeleteTx.category}
-              </strong>{' '}
-              sebesar{' '}
-              <strong className="font-mono-num text-[var(--dk-text)]">
-                {formatRupiah(confirmDeleteTx.amount)}
-              </strong>{' '}
-              akan dihapus permanen dan saldo diperbarui otomatis.
-            </p>
-            <div className="flex items-center justify-end gap-2.5 mt-5">
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => setConfirmDeleteTx(null)}
-                className="dk-tactile h-10 px-4 rounded-xl border border-[var(--dk-border)] text-xs font-semibold cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={handleConfirmDelete}
-                className="dk-tactile h-10 px-4 rounded-xl bg-red-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-              >
-                {deleting ? 'Menghapus...' : 'Ya, Hapus'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Delete confirmation modal with mandatory 'hapus' typing */}
+      <DeleteConfirmModal
+        open={Boolean(confirmDeleteTx)}
+        title="Hapus Transaksi?"
+        itemTitle={confirmDeleteTx?.note || confirmDeleteTx?.category || ''}
+        itemMeta={
+          confirmDeleteTx
+            ? `${confirmDeleteTx.user_id === 'user_1' ? user1 : user2} · ${confirmDeleteTx.category} · ${formatDateId(confirmDeleteTx.transaction_date)}`
+            : undefined
+        }
+        amountLabel={
+          confirmDeleteTx
+            ? `${confirmDeleteTx.type === 'income' ? '+' : '-'} ${formatRupiah(confirmDeleteTx.amount)}`
+            : undefined
+        }
+        warningText="Transaksi ini akan dihapus permanen dari database Room ini dan sisa saldo serta rekap bulanan akan dihitung ulang."
+        onCancel={() => setConfirmDeleteTx(null)}
+        onConfirm={async () => {
+          if (!confirmDeleteTx) return { ok: false, error: 'Transaksi tidak ditemukan.' };
+          return onDelete(confirmDeleteTx.id);
+        }}
+      />
     </div>
   );
 };

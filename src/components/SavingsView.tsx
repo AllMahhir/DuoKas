@@ -28,6 +28,7 @@ import {
   parseNumberInput,
 } from '../utils/format';
 import { AnimatedNumber } from './AnimatedNumber';
+import { DeleteConfirmModal } from './DeleteConfirmModal';
 
 interface SavingsViewProps {
   theme: GradientTheme;
@@ -109,7 +110,6 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
   // Confirm delete states
   const [deleteGoalTarget, setDeleteGoalTarget] = useState<SavingsGoal | null>(null);
   const [deleteContribTarget, setDeleteContribTarget] = useState<SavingsContribution | null>(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
 
   // Deposit animation state
   const [burstEffect, setBurstEffect] = useState<DepositBurstEffect | null>(null);
@@ -232,22 +232,6 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
 
     setDepositGoal(null);
     setEditingContrib(null);
-  };
-
-  const handleConfirmDeleteGoal = async () => {
-    if (!deleteGoalTarget) return;
-    setDeleteBusy(true);
-    const res = await onDeleteGoal(deleteGoalTarget.id);
-    setDeleteBusy(false);
-    if (res.ok) setDeleteGoalTarget(null);
-  };
-
-  const handleConfirmDeleteContrib = async () => {
-    if (!deleteContribTarget) return;
-    setDeleteBusy(true);
-    const res = await onDeleteContribution(deleteContribTarget.id);
-    setDeleteBusy(false);
-    if (res.ok) setDeleteContribTarget(null);
   };
 
   return (
@@ -818,82 +802,42 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Delete Goal Confirmation */}
-      {deleteGoalTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-          onClick={() => !deleteBusy && setDeleteGoalTarget(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm dk-surface border border-[var(--dk-border)] rounded-3xl p-6 shadow-2xl"
-          >
-            <h3 className="text-base font-bold">Hapus Target Tabungan?</h3>
-            <p className="text-sm text-[var(--dk-text-subtle)] mt-2">
-              Target <strong className="text-[var(--dk-text)]">{deleteGoalTarget.title}</strong> dan
-              seluruh riwayat setorannya akan dihapus permanen.
-            </p>
-            <div className="flex justify-end gap-2.5 mt-5">
-              <button
-                type="button"
-                disabled={deleteBusy}
-                onClick={() => setDeleteGoalTarget(null)}
-                className="dk-tactile h-10 px-4 rounded-xl border border-[var(--dk-border)] text-xs font-semibold cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={deleteBusy}
-                onClick={handleConfirmDeleteGoal}
-                className="dk-tactile h-10 px-4 rounded-xl bg-red-600 text-white text-xs font-semibold cursor-pointer"
-              >
-                {deleteBusy ? 'Menghapus...' : 'Ya, Hapus'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Delete Goal Confirmation with mandatory 'hapus' input */}
+      <DeleteConfirmModal
+        open={Boolean(deleteGoalTarget)}
+        title="Hapus Target Tabungan?"
+        itemTitle={deleteGoalTarget?.title ?? ''}
+        amountLabel={deleteGoalTarget ? formatRupiah(deleteGoalTarget.target_amount) : undefined}
+        warningText="Target ini beserta seluruh riwayat setorannya di Room aktif akan dihapus permanen."
+        onCancel={() => setDeleteGoalTarget(null)}
+        onConfirm={async () => {
+          if (!deleteGoalTarget) return { ok: false, error: 'Target tidak ditemukan.' };
+          return onDeleteGoal(deleteGoalTarget.id);
+        }}
+      />
 
-      {/* Delete Contribution Confirmation */}
-      {deleteContribTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-          onClick={() => !deleteBusy && setDeleteContribTarget(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm dk-surface border border-[var(--dk-border)] rounded-3xl p-6 shadow-2xl"
-          >
-            <h3 className="text-base font-bold">Hapus Riwayat Setoran?</h3>
-            <p className="text-sm text-[var(--dk-text-subtle)] mt-2">
-              Setoran sebesar{' '}
-              <strong className="font-mono-num text-[var(--dk-text)]">
-                {formatRupiah(deleteContribTarget.amount)}
-              </strong>{' '}
-              akan dihapus dan progres target dihitung ulang.
-            </p>
-            <div className="flex justify-end gap-2.5 mt-5">
-              <button
-                type="button"
-                disabled={deleteBusy}
-                onClick={() => setDeleteContribTarget(null)}
-                className="dk-tactile h-10 px-4 rounded-xl border border-[var(--dk-border)] text-xs font-semibold cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={deleteBusy}
-                onClick={handleConfirmDeleteContrib}
-                className="dk-tactile h-10 px-4 rounded-xl bg-red-600 text-white text-xs font-semibold cursor-pointer"
-              >
-                {deleteBusy ? 'Menghapus...' : 'Ya, Hapus'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Delete Contribution Confirmation with mandatory 'hapus' input */}
+      <DeleteConfirmModal
+        open={Boolean(deleteContribTarget)}
+        title="Hapus Setoran Tabungan?"
+        itemTitle={
+          deleteContribTarget
+            ? `${deleteContribTarget.user_id === 'user_1' ? user1 : user2}${
+                deleteContribTarget.note ? ` · ${deleteContribTarget.note}` : ''
+              }`
+            : ''
+        }
+        itemMeta={deleteContribTarget ? formatDateId(deleteContribTarget.created_at) : undefined}
+        amountLabel={
+          deleteContribTarget ? `+${formatRupiah(deleteContribTarget.amount)}` : undefined
+        }
+        warningText="Setoran ini akan dihapus permanen, lalu sisa saldo dan progres target tabungan akan dihitung ulang otomatis."
+        onCancel={() => setDeleteContribTarget(null)}
+        onConfirm={async () => {
+          if (!deleteContribTarget) return { ok: false, error: 'Setoran tidak ditemukan.' };
+          return onDeleteContribution(deleteContribTarget.id);
+        }}
+      />
     </div>
   );
 };

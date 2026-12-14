@@ -15,17 +15,15 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
 }) => {
   const [minElapsed, setMinElapsed] = useState(false);
   const [visible, setVisible] = useState(true);
-  const gradId = useId().replace(/:/g, '');
+  const uid = useId().replace(/:/g, '');
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
-  // Enforce deterministic minimum splash duration regardless of parent re-renders
   useEffect(() => {
     const minTimer = window.setTimeout(() => {
       setMinElapsed(true);
-    }, 1280);
+    }, 1300);
 
-    // Safety cap in case network/DB hangs longer than 4s
     const maxCapTimer = window.setTimeout(() => {
       setVisible(false);
     }, 4000);
@@ -36,13 +34,11 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
     };
   }, []);
 
-  // Fade out only once BOTH minimum splash animation & initial data check finish
   useEffect(() => {
     if (!minElapsed || !isDataReady) return;
     setVisible(false);
   }, [minElapsed, isDataReady]);
 
-  // Trigger onComplete cleanly after exit transition finishes
   useEffect(() => {
     if (visible) return;
     const doneTimer = window.setTimeout(() => {
@@ -66,7 +62,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           {/* Ambient radial glow + expanding geometric pulse ring */}
           <motion.div
             initial={{ opacity: 0, scale: 0.7 }}
-            animate={{ opacity: 0.22, scale: 1.15 }}
+            animate={{ opacity: 0.24, scale: 1.15 }}
             transition={{ duration: 0.95, ease: [0.16, 1, 0.3, 1] }}
             className="absolute w-72 h-72 sm:w-80 sm:h-80 rounded-full blur-3xl pointer-events-none"
             style={{ background: theme.gradient }}
@@ -97,123 +93,132 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
               >
                 <defs>
                   <linearGradient
-                    id={`${gradId}-sp-left`}
-                    x1="8"
-                    y1="14"
-                    x2="56"
-                    y2="52"
+                    id={`${uid}-sp-pig`}
+                    x1="10"
+                    y1="16"
+                    x2="54"
+                    y2="54"
                     gradientUnits="userSpaceOnUse"
                   >
                     <stop offset="0%" stopColor={theme.from} />
                     <stop offset="100%" stopColor={theme.to} />
                   </linearGradient>
                   <linearGradient
-                    id={`${gradId}-sp-right`}
-                    x1="56"
-                    y1="14"
-                    x2="8"
+                    id={`${uid}-sp-shade`}
+                    x1="14"
+                    y1="22"
+                    x2="50"
                     y2="52"
-                    gradientUnits="userSpaceOnUse"
-                  >
-                    <stop offset="0%" stopColor={theme.to} />
-                    <stop offset="100%" stopColor={theme.from} stopOpacity="0.88" />
-                  </linearGradient>
-                  <linearGradient
-                    id={`${gradId}-sp-coin`}
-                    x1="24"
-                    y1="10"
-                    x2="40"
-                    y2="46"
                     gradientUnits="userSpaceOnUse"
                   >
                     <stop offset="0%" stopColor={theme.to} />
                     <stop offset="100%" stopColor={theme.from} />
                   </linearGradient>
+                  <linearGradient
+                    id={`${uid}-sp-gold`}
+                    x1="23"
+                    y1="6"
+                    x2="37"
+                    y2="24"
+                    gradientUnits="userSpaceOnUse"
+                  >
+                    <stop offset="0%" stopColor="#FEF08A" />
+                    <stop offset="48%" stopColor="#F59E0B" />
+                    <stop offset="100%" stopColor="#B45309" />
+                  </linearGradient>
+                  <clipPath id={`${uid}-sp-coin-clip`}>
+                    <rect x="18" y="4" width="24" height="19.2" />
+                  </clipPath>
                 </defs>
 
                 {/* Backing plate */}
                 <motion.rect
-                  initial={{ opacity: 0, scale: 0.82 }}
-                  animate={{ opacity: 0.12, scale: 1 }}
-                  transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+                  initial={{ opacity: 0, scale: 0.85 }}
+                  animate={{ opacity: 0.11, scale: 1 }}
+                  transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
                   style={{ transformOrigin: '32px 32px' }}
                   x="4"
                   y="4"
                   width="56"
                   height="56"
                   rx="16"
-                  fill={`url(#${gradId}-sp-left)`}
+                  fill={`url(#${uid}-sp-pig)`}
                 />
 
-                {/* Left interlocking vessel */}
-                <motion.rect
-                  initial={{ x: -16, opacity: 0 }}
-                  animate={{ x: 0, opacity: 1 }}
-                  transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-                  x="10.5"
-                  y="20.5"
-                  width="27.5"
-                  height="27.5"
-                  rx="9.5"
-                  fill={`url(#${gradId}-sp-left)`}
-                  fillOpacity="0.15"
-                  stroke={`url(#${gradId}-sp-left)`}
-                  strokeWidth="4.2"
-                />
-
-                {/* Right interlocking vessel */}
-                <motion.rect
-                  initial={{ x: 16, opacity: 0 }}
-                  animate={{ x: 0, opacity: 1 }}
-                  transition={{ duration: 0.5, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-                  x="26"
-                  y="20.5"
-                  width="27.5"
-                  height="27.5"
-                  rx="9.5"
-                  fill={`url(#${gradId}-sp-right)`}
-                  fillOpacity="0.15"
-                  stroke={`url(#${gradId}-sp-right)`}
-                  strokeWidth="4.2"
-                />
-
-                {/* Top piggy-bank coin slot */}
-                <motion.rect
-                  initial={{ y: -10, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ duration: 0.38, delay: 0.24, ease: [0.16, 1, 0.3, 1] }}
-                  x="22"
-                  y="11"
-                  width="20"
-                  height="4"
-                  rx="2"
-                  fill={`url(#${gradId}-sp-coin)`}
-                />
-
-                {/* Central faceted diamond coin */}
+                {/* Piggy bank body assembling */}
                 <motion.g
-                  initial={{ scale: 0.25, y: -10, opacity: 0 }}
-                  animate={{ scale: 1, y: 0, opacity: 1 }}
-                  transition={{ duration: 0.44, delay: 0.34, ease: [0.16, 1, 0.3, 1] }}
-                  style={{ transformOrigin: '32px 34.25px' }}
+                  initial={{ scale: 0.84, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ duration: 0.46, ease: [0.16, 1, 0.3, 1] }}
+                  style={{ transformOrigin: '32px 36px' }}
                 >
-                  <polygon
-                    points="32,25 39,34.25 32,43.5 25,34.25"
-                    fill={`url(#${gradId}-sp-coin)`}
+                  <path
+                    d="M12.5 34.5C7.8 34.2 7 28.5 10.6 27.6C12.9 27 14 29.4 11.8 30.8"
+                    stroke={`url(#${uid}-sp-pig)`}
+                    strokeWidth="3.2"
+                    strokeLinecap="round"
                   />
-                  <polygon
-                    points="32,28.4 35.8,34.25 32,40.1 28.2,34.25"
-                    fill="#FFFFFF"
-                    fillOpacity="0.34"
+                  <path
+                    d="M36 22.5L39.5 15.2C40.1 14 41.8 14.1 42.3 15.3L44.2 21.5"
+                    fill={`url(#${uid}-sp-shade)`}
+                  />
+                  <rect x="19" y="44" width="6.5" height="9" rx="3.25" fill={`url(#${uid}-sp-shade)`} />
+                  <rect x="36.5" y="44" width="6.5" height="9" rx="3.25" fill={`url(#${uid}-sp-shade)`} />
+                  <rect x="11.5" y="21.5" width="38.5" height="27" rx="13.5" fill={`url(#${uid}-sp-pig)`} />
+                  <path
+                    d="M32.5 23L36.2 14.5C36.8 13.1 38.7 13.2 39.2 14.6L41.5 22.5"
+                    fill={`url(#${uid}-sp-pig)`}
+                  />
+                  <rect x="44.5" y="29" width="9.5" height="12" rx="4.75" fill={`url(#${uid}-sp-shade)`} />
+                  <circle cx="48.5" cy="33.2" r="1.25" fill="#0F1117" fillOpacity="0.45" />
+                  <circle cx="48.5" cy="37" r="1.25" fill="#0F1117" fillOpacity="0.45" />
+                  <circle cx="41" cy="29.5" r="2.1" fill="#FFFFFF" />
+                  <circle cx="41.4" cy="29.3" r="0.95" fill="#0F1117" />
+                  <rect x="21.5" y="21.6" width="16" height="3.2" rx="1.6" fill="#0F1117" fillOpacity="0.55" />
+                  <path
+                    d="M17.5 39.5C19.5 42.5 23.5 44.2 28.5 44.2"
+                    stroke="#FFFFFF"
+                    strokeOpacity="0.28"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
                   />
                 </motion.g>
+
+                {/* Gold coin sliding smoothly down into the piggy-bank slot */}
+                <g clipPath={`url(#${uid}-sp-coin-clip)`}>
+                  <motion.g
+                    initial={{ y: -15, opacity: 0, scale: 0.8 }}
+                    animate={{ y: 0, opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.54, delay: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                    style={{ transformOrigin: '29.5px 17.2px' }}
+                  >
+                    <circle cx="29.5" cy="17.2" r="7.4" fill={`url(#${uid}-sp-gold)`} />
+                    <circle
+                      cx="29.5"
+                      cy="17.2"
+                      r="5.1"
+                      stroke="#FEF9C3"
+                      strokeOpacity="0.72"
+                      strokeWidth="1.2"
+                    />
+                    <rect
+                      x="28.6"
+                      y="13.8"
+                      width="1.8"
+                      height="6.8"
+                      rx="0.9"
+                      fill="#FEF9C3"
+                      fillOpacity="0.85"
+                    />
+                  </motion.g>
+                </g>
               </svg>
 
               {/* Diagonal theme shimmer sweep */}
               <motion.div
                 initial={{ x: '-140%' }}
                 animate={{ x: '240%' }}
-                transition={{ duration: 0.72, delay: 0.48, ease: [0.16, 1, 0.3, 1] }}
+                transition={{ duration: 0.72, delay: 0.5, ease: [0.16, 1, 0.3, 1] }}
                 className="absolute inset-y-0 w-12 skew-x-[-22deg] pointer-events-none"
                 style={{
                   background:

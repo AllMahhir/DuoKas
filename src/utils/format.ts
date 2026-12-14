@@ -148,3 +148,18 @@ export function estimateGoalEta(
   const years = (monthsNeeded / 12).toFixed(1).replace('.', ',');
   return `Estimasi ~${years} tahun lagi`;
 }
+
+const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateRoomCode(): string {
+  let suffix = '';
+  for (let i = 0; i < 4; i++) {
+    suffix += ROOM_ALPHABET[Math.floor(Math.random() * ROOM_ALPHABET.length)];
+  }
+  return `DK${suffix}`;
+}
+
+export function normalizeRoomCode(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+}
+

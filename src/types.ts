@@ -79,9 +79,14 @@ export const EXPENSE_CATEGORIES = [
   'Lainnya',
 ] as const;
 
-export interface AppSettings {
-  id: number;
+export interface RoomConfig {
+  room_code: string;
+  room_name: string;
+  user_1_name: string;
+  user_2_name: string;
   pin_hash: string;
+  savings_target: number;
+  created_at: string;
   updated_at: string;
 }
 
@@ -93,6 +98,7 @@ export interface UserProfile {
 
 export interface Transaction {
   id: string;
+  room_code: string;
   user_id: UserId;
   type: TransactionType;
   category: string;
@@ -104,6 +110,7 @@ export interface Transaction {
 
 export interface SavingsGoal {
   id: string;
+  room_code: string;
   title: string;
   target_amount: number;
   created_at: string;
@@ -111,7 +118,8 @@ export interface SavingsGoal {
 
 export interface SavingsContribution {
   id: string;
-  goal_id: string;
+  room_code: string;
+  goal_id: string | null;
   user_id: UserId;
   amount: number;
   note: string;
@@ -128,4 +136,8 @@ export interface DepositBurstEffect {
 export interface MutationResult {
   ok: boolean;
   error?: string;
+}
+
+export interface CreateRoomResult extends MutationResult {
+  room?: RoomConfig;
 }

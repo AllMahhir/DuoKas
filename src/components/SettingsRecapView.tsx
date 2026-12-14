@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   Database,
+  DoorOpen,
   Download,
   FileSpreadsheet,
   FileText,
@@ -40,6 +41,10 @@ interface SettingsRecapViewProps {
   onSelectTheme: (id: ThemeId) => void;
   isDark: boolean;
   onToggleDark: () => void;
+  roomCode: string;
+  roomName: string;
+  onUpdateRoomName: (name: string) => Promise<MutationResult>;
+  onRequestLeaveRoom: () => void;
   activeUser: UserId;
   profiles: UserProfile[];
   onUpdateProfileName: (uid: UserId, name: string) => Promise<MutationResult>;
@@ -55,6 +60,10 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
   onSelectTheme,
   isDark,
   onToggleDark,
+  roomCode,
+  roomName,
+  onUpdateRoomName,
+  onRequestLeaveRoom,
   activeUser,
   profiles,
   onUpdateProfileName,
@@ -66,6 +75,12 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth());
   const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
+
+  const [roomNameDraft, setRoomNameDraft] = useState(roomName);
+  const [savingRoomName, setSavingRoomName] = useState(false);
+  const [roomNotice, setRoomNotice] = useState<string | null>(null);
+  const [roomError, setRoomError] = useState<string | null>(null);
+  const [copiedRoomCode, setCopiedRoomCode] = useState(false);
 
   const user1Profile = profiles.find((p) => p.id === 'user_1');
   const user2Profile = profiles.find((p) => p.id === 'user_2');
@@ -84,6 +99,10 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
 
   const [showSchema, setShowSchema] = useState(false);
   const [copiedSchema, setCopiedSchema] = useState(false);
+
+  React.useEffect(() => {
+    setRoomNameDraft(roomName);
+  }, [roomName]);
 
   React.useEffect(() => {
     if (user1Profile) setName1(user1Profile.display_name);
@@ -217,6 +236,34 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
 
   const handleDownloadCsv = () => {
     exportTransactionsCsv(transactions, profiles, 'Semua_Riwayat');
+  };
+
+  const handleCopyRoomCode = async () => {
+    try {
+      await navigator.clipboard.writeText(roomCode);
+      setCopiedRoomCode(true);
+      setTimeout(() => setCopiedRoomCode(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleSaveRoomName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRoomNotice(null);
+    setRoomError(null);
+    if (!roomNameDraft.trim()) {
+      setRoomError('Nama/label Room tidak boleh kosong.');
+      return;
+    }
+    setSavingRoomName(true);
+    const res = await onUpdateRoomName(roomNameDraft.trim());
+    setSavingRoomName(false);
+    if (!res.ok) {
+      setRoomError(res.error || 'Gagal menyimpan nama Room.');
+      return;
+    }
+    setRoomNotice('Nama Room berhasil diperbarui.');
   };
 
   const handleCopySchema = async () => {
@@ -414,7 +461,96 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
         </div>
       </section>
 
-      {/* SECTION 2: PENGATURAN PENGGUNA, PIN & TEMA */}
+      {/* SECTION 2: ROOM AKTIF & KODE AKSES */}
+      <section className="dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <DoorOpen className="w-5 h-5 shrink-0" style={{ color: theme.from }} />
+            <div>
+              <h2 className="text-base font-bold">Room Aktif &amp; Kode Akses</h2>
+              <p className="text-xs text-[var(--dk-text-subtle)]">
+                Bagikan Kode Room dan PIN ke pasangan agar masuk ke ruang data yang sama
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onRequestLeaveRoom}
+            className="dk-tactile h-10 px-4 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] hover:bg-[var(--dk-surface-hover)] text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer shrink-0"
+          >
+            <DoorOpen className="w-4 h-4" />
+            <span>Keluar / Buat Room Baru</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+          <div className="rounded-2xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] p-4 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--dk-text-subtle)]">
+                Kode Room Unik
+              </p>
+              <p className="text-2xl font-extrabold font-mono-num tracking-[0.2em] mt-1">
+                {roomCode}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyRoomCode}
+              className="dk-tactile h-10 px-3.5 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 shadow-sm"
+              style={{ background: theme.gradient }}
+            >
+              {copiedRoomCode ? (
+                <>
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Tersalin</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Salin Kode</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <form onSubmit={handleSaveRoomName} className="rounded-2xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] p-4 space-y-2.5">
+            <label className="block text-xs font-semibold text-[var(--dk-text-subtle)]">
+              Label / Nama Room
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={roomNameDraft}
+                onChange={(e) => setRoomNameDraft(e.target.value)}
+                maxLength={50}
+                placeholder="Misal: Kas Bulanan Berdua"
+                className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-surface)] text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+              />
+              <button
+                type="submit"
+                disabled={savingRoomName}
+                className="dk-tactile h-10 px-4 rounded-xl text-white text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                style={{ background: theme.gradient }}
+              >
+                {savingRoomName ? 'Menyimpan...' : 'Simpan'}
+              </button>
+            </div>
+            {roomError && (
+              <p className="text-xs font-medium text-red-600 dark:text-red-400">{roomError}</p>
+            )}
+            {roomNotice && (
+              <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">{roomNotice}</p>
+            )}
+          </form>
+        </div>
+
+        <p className="text-[11px] text-[var(--dk-text-subtle)] leading-relaxed">
+          Menekan <strong>Keluar / Buat Room Baru</strong> tidak menghapus data Room ini di Supabase. Anda dapat kembali kapan saja melalui Lobby dengan Kode Room dan PIN.
+        </p>
+      </section>
+
+      {/* SECTION 3: PENGATURAN PENGGUNA, PIN & TEMA */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Peran Aktif & Nama Profil */}
         <section className="dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 space-y-5">
@@ -649,7 +785,7 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
 
           <p className="text-xs text-[var(--dk-text-subtle)] leading-relaxed">
             {isSupabaseConfigured
-              ? 'Supabase Realtime aktif untuk seluruh 5 tabel (app_settings, users_profile, transactions, savings_goals, savings_contributions).'
+              ? 'Supabase Realtime aktif dengan isolasi room_code pada 4 tabel multi-room (rooms, transactions, savings_goals, savings).'
               : 'Atur variabel environment VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY di Secrets agar sinkronisasi real-time lintas perangkat aktif.'}
           </p>
 

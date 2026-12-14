@@ -1,19 +1,25 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { AlertCircle, Check, Lock, UserCheck } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, Lock, UserCheck } from 'lucide-react';
 import { GradientTheme, UserId, UserProfile } from '../types';
 import { DuoKasLogo } from './DuoKasLogo';
 
 interface RoleSelectGateProps {
   theme: GradientTheme;
+  roomCode?: string;
+  roomName?: string;
   profiles: UserProfile[];
   onLockUser: (userId: UserId) => void;
+  onLeaveRoom?: () => void;
 }
 
 export const RoleSelectGate: React.FC<RoleSelectGateProps> = ({
   theme,
+  roomCode,
+  roomName,
   profiles,
   onLockUser,
+  onLeaveRoom,
 }) => {
   const [selected, setSelected] = useState<UserId | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -32,10 +38,17 @@ export const RoleSelectGate: React.FC<RoleSelectGateProps> = ({
         className="my-auto w-full max-w-md dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-8 shadow-sm"
       >
         <div className="flex flex-col items-center text-center">
-          <div className="flex items-center gap-2.5 mb-5">
+          <div className="flex items-center gap-2.5 mb-3">
             <DuoKasLogo size={38} theme={theme} />
             <span className="text-xl font-extrabold tracking-tight">DuoKas</span>
           </div>
+
+          {roomCode && (
+            <p className="text-xs font-semibold text-[var(--dk-text-subtle)] mb-4">
+              {roomName || 'Room DuoKas'} · Kode{' '}
+              <span className="font-mono-num font-bold text-[var(--dk-text)]">{roomCode}</span>
+            </p>
+          )}
 
           <div
             className="w-12 h-12 rounded-2xl flex items-center justify-center text-white mb-3 shadow-sm"
@@ -48,8 +61,8 @@ export const RoleSelectGate: React.FC<RoleSelectGateProps> = ({
             Pilih Identitas Anda
           </h1>
           <p className="text-sm text-[var(--dk-text-subtle)] mt-1.5 leading-relaxed">
-            Pilih siapa Anda di perangkat ini. Pilihan ini bersifat{' '}
-            <strong className="text-[var(--dk-text)]">permanen selamanya</strong> agar tidak
+            Pilih siapa Anda di perangkat ini untuk room ini. Pilihan bersifat{' '}
+            <strong className="text-[var(--dk-text)]">permanen</strong> agar tidak
             terjadi kesalahan pencatatan.
           </p>
         </div>
@@ -152,6 +165,17 @@ export const RoleSelectGate: React.FC<RoleSelectGateProps> = ({
               </button>
             </div>
           </div>
+        )}
+
+        {onLeaveRoom && (
+          <button
+            type="button"
+            onClick={onLeaveRoom}
+            className="dk-tactile mt-4 w-full h-10 rounded-xl text-xs font-semibold text-[var(--dk-text-subtle)] hover:text-[var(--dk-text)] flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Kembali ke Lobby Room</span>
+          </button>
         )}
       </motion.div>
     </div>

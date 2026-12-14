@@ -3,6 +3,9 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeftRight,
   BarChart3,
+  Check,
+  Copy,
+  DoorOpen,
   LayoutGrid,
   Lock,
   Menu,
@@ -23,6 +26,9 @@ interface TopNavHeaderProps {
   onRefreshSync: () => void;
   activeUser: UserId;
   profiles: UserProfile[];
+  roomCode: string;
+  roomName: string;
+  onRequestLeaveRoom: () => void;
 }
 
 const NAV_ITEMS: { id: NavSection; label: string; desc: string; icon: React.ReactNode }[] = [
@@ -60,11 +66,25 @@ export const TopNavHeader: React.FC<TopNavHeaderProps> = ({
   onRefreshSync,
   activeUser,
   profiles,
+  roomCode,
+  roomName,
+  onRequestLeaveRoom,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [copiedRoomCode, setCopiedRoomCode] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
   const { isInstallable, isInstalled, isIOS } = usePWAInstall();
   const showCompactInstall = !isInstalled && (isInstallable || isIOS);
+
+  const handleCopyRoomCode = async () => {
+    try {
+      await navigator.clipboard.writeText(roomCode);
+      setCopiedRoomCode(true);
+      setTimeout(() => setCopiedRoomCode(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -161,13 +181,33 @@ export const TopNavHeader: React.FC<TopNavHeaderProps> = ({
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 className="absolute left-0 top-13 sm:top-14 w-[calc(100vw-1.5rem)] max-w-[320px] dk-surface border border-[var(--dk-border)] rounded-2xl shadow-xl p-2 z-50"
               >
-                <div className="px-3 py-2 mb-1 border-b border-[var(--dk-border)] flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[var(--dk-text-subtle)]">
-                    Navigasi Utama
-                  </span>
-                  <span className="text-xs text-[var(--dk-text-subtle)] truncate max-w-[140px]">
-                    Aktif: {activeName}
-                  </span>
+                <div className="px-3 py-2 mb-1.5 border-b border-[var(--dk-border)] space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[var(--dk-text)] truncate">
+                      {roomName || 'Room DuoKas'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyRoomCode}
+                      className="dk-tactile h-7 px-2 rounded-lg border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] hover:bg-[var(--dk-surface-hover)] text-[11px] font-mono-num font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      {copiedRoomCode ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-500" />
+                          <span>Tersalin</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>{roomCode}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-[var(--dk-text-subtle)]">
+                    <span>Navigasi Utama</span>
+                    <span className="truncate max-w-[140px]">Aktif: {activeName}</span>
+                  </div>
                 </div>
 
                 <div className="space-y-1">
@@ -212,15 +252,27 @@ export const TopNavHeader: React.FC<TopNavHeaderProps> = ({
                   })}
                 </div>
 
-                {showCompactInstall && (
-                  <div className="mt-2 pt-2 border-t border-[var(--dk-border)]">
+                <div className="mt-2 pt-2 border-t border-[var(--dk-border)] space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onRequestLeaveRoom();
+                    }}
+                    className="dk-tactile w-full h-10 px-3 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] hover:bg-[var(--dk-surface-hover)] text-xs font-semibold flex items-center gap-2.5 cursor-pointer text-[var(--dk-text)]"
+                  >
+                    <DoorOpen className="w-4 h-4 shrink-0 text-[var(--dk-text-muted)]" />
+                    <span>Keluar / Ganti Room</span>
+                  </button>
+
+                  {showCompactInstall && (
                     <PWAInstallButton
                       theme={theme}
                       variant="compact"
                       onTriggered={() => setMenuOpen(false)}
                     />
-                  </div>
-                )}
+                  )}
+                </div>
               </motion.nav>
             )}
           </AnimatePresence>

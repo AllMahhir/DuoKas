@@ -8,17 +8,15 @@ interface DuoKasLogoProps {
 }
 
 /**
- * Pure geometric SVG logo for DuoKas.
- * Two balanced interlocking geometric capsules representing 2 partners,
- * unified around a central faceted coin and top piggy-bank coin slot.
- * Strictly zero text or letters inside the emblem.
+ * Geometric piggy-bank emblem with a gold coin dropping into the top coin slot.
+ * Strictly zero text or letters inside the logo.
  */
 export const DuoKasLogo: React.FC<DuoKasLogoProps> = ({
   size = 38,
   theme,
   className = '',
 }) => {
-  const gradId = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/:/g, '');
 
   return (
     <svg
@@ -32,96 +30,146 @@ export const DuoKasLogo: React.FC<DuoKasLogoProps> = ({
     >
       <defs>
         <linearGradient
-          id={`${gradId}-left`}
-          x1="8"
-          y1="14"
-          x2="56"
-          y2="52"
+          id={`${uid}-pig`}
+          x1="10"
+          y1="16"
+          x2="54"
+          y2="54"
           gradientUnits="userSpaceOnUse"
         >
           <stop offset="0%" stopColor={theme.from} />
           <stop offset="100%" stopColor={theme.to} />
         </linearGradient>
         <linearGradient
-          id={`${gradId}-right`}
-          x1="56"
-          y1="14"
-          x2="8"
+          id={`${uid}-pig-shade`}
+          x1="14"
+          y1="22"
+          x2="50"
           y2="52"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor={theme.to} />
-          <stop offset="100%" stopColor={theme.from} stopOpacity="0.88" />
-        </linearGradient>
-        <linearGradient
-          id={`${gradId}-coin`}
-          x1="24"
-          y1="10"
-          x2="40"
-          y2="46"
           gradientUnits="userSpaceOnUse"
         >
           <stop offset="0%" stopColor={theme.to} />
           <stop offset="100%" stopColor={theme.from} />
         </linearGradient>
+        <linearGradient
+          id={`${uid}-gold`}
+          x1="23"
+          y1="6"
+          x2="37"
+          y2="24"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="48%" stopColor="#F59E0B" />
+          <stop offset="100%" stopColor="#B45309" />
+        </linearGradient>
+        {/* Clips the bottom of the coin cleanly right inside the top slot */}
+        <clipPath id={`${uid}-coin-clip`}>
+          <rect x="18" y="4" width="24" height="19.2" />
+        </clipPath>
       </defs>
 
-      {/* Architectural squircle backing plate */}
+      {/* Subtle architectural backing plate */}
       <rect
         x="4"
         y="4"
         width="56"
         height="56"
         rx="16"
-        fill={`url(#${gradId}-left)`}
-        fillOpacity="0.12"
+        fill={`url(#${uid}-pig)`}
+        fillOpacity="0.11"
       />
 
-      {/* Piggy-bank top coin slot (centered, balanced clearance) */}
+      {/* Curled geometric tail */}
+      <path
+        d="M12.5 34.5C7.8 34.2 7 28.5 10.6 27.6C12.9 27 14 29.4 11.8 30.8"
+        stroke={`url(#${uid}-pig)`}
+        strokeWidth="3.2"
+        strokeLinecap="round"
+      />
+
+      {/* Back ear */}
+      <path
+        d="M36 22.5L39.5 15.2C40.1 14 41.8 14.1 42.3 15.3L44.2 21.5"
+        fill={`url(#${uid}-pig-shade)`}
+      />
+
+      {/* Piggy-bank legs */}
+      <rect x="19" y="44" width="6.5" height="9" rx="3.25" fill={`url(#${uid}-pig-shade)`} />
+      <rect x="36.5" y="44" width="6.5" height="9" rx="3.25" fill={`url(#${uid}-pig-shade)`} />
+
+      {/* Main geometric piggy-bank body */}
       <rect
-        x="22"
-        y="11"
-        width="20"
-        height="4"
-        rx="2"
-        fill={`url(#${gradId}-coin)`}
+        x="11.5"
+        y="21.5"
+        width="38.5"
+        height="27"
+        rx="13.5"
+        fill={`url(#${uid}-pig)`}
       />
 
-      {/* Left interlocking geometric vessel (User 1) */}
+      {/* Front ear */}
+      <path
+        d="M32.5 23L36.2 14.5C36.8 13.1 38.7 13.2 39.2 14.6L41.5 22.5"
+        fill={`url(#${uid}-pig)`}
+      />
+
+      {/* Geometric snout */}
       <rect
-        x="10.5"
-        y="20.5"
-        width="27.5"
-        height="27.5"
-        rx="9.5"
-        fill={`url(#${gradId}-left)`}
-        fillOpacity="0.15"
-        stroke={`url(#${gradId}-left)`}
-        strokeWidth="4.2"
+        x="44.5"
+        y="29"
+        width="9.5"
+        height="12"
+        rx="4.75"
+        fill={`url(#${uid}-pig-shade)`}
       />
+      <circle cx="48.5" cy="33.2" r="1.25" fill="#0F1117" fillOpacity="0.45" />
+      <circle cx="48.5" cy="37" r="1.25" fill="#0F1117" fillOpacity="0.45" />
 
-      {/* Right interlocking geometric vessel (User 2) */}
+      {/* Friendly minimal eye */}
+      <circle cx="41" cy="29.5" r="2.1" fill="#FFFFFF" />
+      <circle cx="41.4" cy="29.3" r="0.95" fill="#0F1117" />
+
+      {/* Recessed piggy-bank coin slot */}
       <rect
-        x="26"
-        y="20.5"
-        width="27.5"
-        height="27.5"
-        rx="9.5"
-        fill={`url(#${gradId}-right)`}
-        fillOpacity="0.15"
-        stroke={`url(#${gradId}-right)`}
-        strokeWidth="4.2"
+        x="21.5"
+        y="21.6"
+        width="16"
+        height="3.2"
+        rx="1.6"
+        fill="#0F1117"
+        fillOpacity="0.55"
       />
 
-      {/* Central faceted coin locking both vessels together */}
-      <polygon
-        points="32,25 39,34.25 32,43.5 25,34.25"
-        fill={`url(#${gradId}-coin)`}
-      />
-      <polygon
-        points="32,28.4 35.8,34.25 32,40.1 28.2,34.25"
-        fill="#FFFFFF"
-        fillOpacity="0.34"
+      {/* Gold coin entering the coin slot */}
+      <g clipPath={`url(#${uid}-coin-clip)`}>
+        <circle cx="29.5" cy="17.2" r="7.4" fill={`url(#${uid}-gold)`} />
+        <circle
+          cx="29.5"
+          cy="17.2"
+          r="5.1"
+          stroke="#FEF9C3"
+          strokeOpacity="0.72"
+          strokeWidth="1.2"
+        />
+        <rect
+          x="28.6"
+          y="13.8"
+          width="1.8"
+          height="6.8"
+          rx="0.9"
+          fill="#FEF9C3"
+          fillOpacity="0.85"
+        />
+      </g>
+
+      {/* Subtle highlight arc on piggy belly */}
+      <path
+        d="M17.5 39.5C19.5 42.5 23.5 44.2 28.5 44.2"
+        stroke="#FFFFFF"
+        strokeOpacity="0.28"
+        strokeWidth="2.2"
+        strokeLinecap="round"
       />
     </svg>
   );
