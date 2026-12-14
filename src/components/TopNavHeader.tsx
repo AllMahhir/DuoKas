@@ -11,7 +11,9 @@ import {
   X,
 } from 'lucide-react';
 import { GradientTheme, NavSection, SyncStatus, UserId, UserProfile } from '../types';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import { DuoKasLogo } from './DuoKasLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopNavHeaderProps {
   activeSection: NavSection;
@@ -61,6 +63,8 @@ export const TopNavHeader: React.FC<TopNavHeaderProps> = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
+  const { isInstallable, isInstalled, isIOS } = usePWAInstall();
+  const showCompactInstall = !isInstalled && (isInstallable || isIOS);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -207,6 +211,16 @@ export const TopNavHeader: React.FC<TopNavHeaderProps> = ({
                     );
                   })}
                 </div>
+
+                {showCompactInstall && (
+                  <div className="mt-2 pt-2 border-t border-[var(--dk-border)]">
+                    <PWAInstallButton
+                      theme={theme}
+                      variant="compact"
+                      onTriggered={() => setMenuOpen(false)}
+                    />
+                  </div>
+                )}
               </motion.nav>
             )}
           </AnimatePresence>

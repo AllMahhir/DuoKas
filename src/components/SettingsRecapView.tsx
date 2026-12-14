@@ -32,6 +32,7 @@ import {
   MONTH_NAMES_ID,
 } from '../utils/format';
 import { SUPABASE_SCHEMA_SQL } from '../utils/schemaSql';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsRecapViewProps {
   theme: GradientTheme;
@@ -687,6 +688,8 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
             </pre>
           )}
         </section>
+
+        <PWAInstallButton theme={theme} variant="card" />
       </div>
     </div>
   );
