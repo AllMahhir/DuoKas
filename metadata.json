@@ -1,0 +1,6 @@
+{
+  "name": "DuoKas",
+  "description": "Aplikasi pencatat keuangan bersama dan tabungan bersama real-time untuk 2 pengguna.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

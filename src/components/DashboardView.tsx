@@ -1,0 +1,377 @@
+import React from 'react';
+import { motion } from 'motion/react';
+import {
+  ArrowDownLeft,
+  ArrowRight,
+  ArrowUpRight,
+  PiggyBank,
+  Plus,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react';
+import {
+  GradientTheme,
+  NavSection,
+  SavingsContribution,
+  SavingsGoal,
+  Transaction,
+  UserId,
+  UserProfile,
+} from '../types';
+import {
+  formatDateId,
+  formatRupiah,
+  getMonthYearKey,
+  MONTH_NAMES_ID,
+} from '../utils/format';
+
+interface DashboardViewProps {
+  theme: GradientTheme;
+  activeUser: UserId;
+  profiles: UserProfile[];
+  transactions: Transaction[];
+  goals: SavingsGoal[];
+  contributions: SavingsContribution[];
+  onOpenNewTransaction: () => void;
+  onNavigate: (section: NavSection) => void;
+}
+
+export const DashboardView: React.FC<DashboardViewProps> = ({
+  theme,
+  activeUser,
+  profiles,
+  transactions,
+  goals,
+  contributions,
+  onOpenNewTransaction,
+  onNavigate,
+}) => {
+  const now = new Date();
+  const currentMonth = now.getMonth();
+  const currentYear = now.getFullYear();
+
+  const user1 = profiles.find((p) => p.id === 'user_1')?.display_name ?? 'Pengguna 1';
+  const user2 = profiles.find((p) => p.id === 'user_2')?.display_name ?? 'Pengguna 2';
+
+  const totalSharedSavings = contributions.reduce((acc, c) => acc + c.amount, 0);
+  const totalSavingsTarget = goals.reduce((acc, g) => acc + g.target_amount, 0);
+
+  const monthTransactions = transactions.filter((t) => {
+    const key = getMonthYearKey(t.transaction_date);
+    return key?.month === currentMonth && key?.year === currentYear;
+  });
+
+  const monthContributions = contributions.filter((c) => {
+    const key = getMonthYearKey(c.created_at);
+    return key?.month === currentMonth && key?.year === currentYear;
+  });
+
+  const getUserMonthlyStats = (uid: UserId) => {
+    const userTx = monthTransactions.filter((t) => t.user_id === uid);
+    const income = userTx
+      .filter((t) => t.type === 'income')
+      .reduce((acc, t) => acc + t.amount, 0);
+    const expense = userTx
+      .filter((t) => t.type === 'expense')
+      .reduce((acc, t) => acc + t.amount, 0);
+    const saved = monthContributions
+      .filter((c) => c.user_id === uid)
+      .reduce((acc, c) => acc + c.amount, 0);
+    return { income, expense, saved, balance: income - expense - saved };
+  };
+
+  const u1Stats = getUserMonthlyStats('user_1');
+  const u2Stats = getUserMonthlyStats('user_2');
+
+  const recentTransactions = transactions.slice(0, 5);
+  const topGoals = goals.slice(0, 3);
+
+  return (
+    <div className="space-y-6">
+      {/* Main Gradient Hero Card: Total Tabungan Bersama */}
+      <motion.section
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+        className="relative overflow-hidden rounded-3xl p-6 sm:p-8 text-white shadow-lg"
+        style={{ background: theme.gradient }}
+      >
+        {/* Subtle geometric overlay */}
+        <div
+          aria-hidden="true"
+          className="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-white/10 pointer-events-none"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute right-12 -bottom-16 w-40 h-40 rotate-45 rounded-3xl bg-white/10 pointer-events-none"
+        />
+
+        <div className="relative flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div>
+            <p className="text-xs sm:text-sm font-semibold text-white/80">
+              Total Tabungan Bersama
+            </p>
+            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold font-mono-num tracking-tight mt-2 text-balance">
+              {formatRupiah(totalSharedSavings)}
+            </h1>
+            <p className="text-xs sm:text-sm text-white/80 mt-2.5">
+              {goals.length > 0
+                ? `${goals.length} target aktif · Total target ${formatRupiah(totalSavingsTarget)}`
+                : 'Belum ada target tabungan dibuat'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={onOpenNewTransaction}
+              className="dk-tactile h-12 px-5 rounded-2xl bg-white text-slate-900 font-bold text-sm flex items-center gap-2 shadow-sm cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Catat Transaksi</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('savings')}
+              className="dk-tactile h-12 px-5 rounded-2xl bg-white/18 hover:bg-white/26 text-white font-semibold text-sm flex items-center gap-2 backdrop-blur-sm cursor-pointer whitespace-nowrap"
+            >
+              <PiggyBank className="w-4 h-4" />
+              <span>Setor Tabungan</span>
+            </button>
+          </div>
+        </div>
+      </motion.section>
+
+      {/* Per-User Monthly Financial Comparison */}
+      <section aria-labelledby="monthly-comparison-heading">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+          <h2 id="monthly-comparison-heading" className="text-lg font-bold tracking-tight">
+            Ringkasan Bulan {MONTH_NAMES_ID[currentMonth]} {currentYear}
+          </h2>
+          <span className="text-xs text-[var(--dk-text-subtle)]">
+            Transparansi arus kas masing-masing pengguna
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {(
+            [
+              { id: 'user_1' as UserId, name: user1, stats: u1Stats },
+              { id: 'user_2' as UserId, name: user2, stats: u2Stats },
+            ]
+          ).map((u) => {
+            const isActive = activeUser === u.id;
+            return (
+              <div
+                key={u.id}
+                className="dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 transition-colors"
+              >
+                <div className="flex items-center justify-between gap-3 mb-4">
+                  <div className="min-w-0">
+                    <h3 className="text-base font-bold truncate">{u.name}</h3>
+                    <p className="text-xs text-[var(--dk-text-subtle)]">
+                      {isActive ? 'Perangkat ini aktif sebagai pengguna ini' : 'Rekanan bersama'}
+                    </p>
+                  </div>
+                  <div
+                    className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border border-[var(--dk-border)]"
+                    style={
+                      isActive
+                        ? { background: theme.gradient, color: '#fff', borderColor: 'transparent' }
+                        : undefined
+                    }
+                  >
+                    <Wallet className="w-4 h-4" />
+                  </div>
+                </div>
+
+                <div className="mb-4 pb-4 border-b border-[var(--dk-border)]">
+                  <span className="block text-xs text-[var(--dk-text-subtle)]">
+                    Sisa Saldo Bulan Ini
+                  </span>
+                  <span
+                    className={`block text-2xl font-extrabold font-mono-num mt-1 ${
+                      u.stats.balance < 0
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-[var(--dk-text)]'
+                    }`}
+                  >
+                    {formatRupiah(u.stats.balance)}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1 text-xs text-[var(--dk-text-subtle)]">
+                      <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      <span className="truncate">Pemasukan</span>
+                    </div>
+                    <p className="text-xs sm:text-sm font-bold font-mono-num text-emerald-600 dark:text-emerald-400 mt-1 truncate">
+                      {formatRupiah(u.stats.income)}
+                    </p>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1 text-xs text-[var(--dk-text-subtle)]">
+                      <ArrowUpRight className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                      <span className="truncate">Pengeluaran</span>
+                    </div>
+                    <p className="text-xs sm:text-sm font-bold font-mono-num text-red-600 dark:text-red-400 mt-1 truncate">
+                      {formatRupiah(u.stats.expense)}
+                    </p>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1 text-xs text-[var(--dk-text-subtle)]">
+                      <PiggyBank className="w-3.5 h-3.5 shrink-0" style={{ color: theme.from }} />
+                      <span className="truncate">Tabungan</span>
+                    </div>
+                    <p className="text-xs sm:text-sm font-bold font-mono-num mt-1 truncate">
+                      {formatRupiah(u.stats.saved)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Two-column lower section: Active Goals & Recent Transactions */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Active Savings Goals Summary */}
+        <section className="lg:col-span-5 dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-[var(--dk-text-muted)]" />
+              <h2 className="text-base font-bold tracking-tight">Target Tabungan</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('savings')}
+              className="dk-tactile text-xs font-semibold flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-[var(--dk-surface-hover)] cursor-pointer"
+              style={{ color: theme.from }}
+            >
+              <span>Kelola</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {topGoals.length === 0 ? (
+            <div className="py-8 text-center">
+              <p className="text-sm text-[var(--dk-text-subtle)]">
+                Belum ada target tabungan bersama.
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigate('savings')}
+                className="dk-tactile mt-3 h-10 px-4 rounded-xl text-white text-xs font-semibold cursor-pointer"
+                style={{ background: theme.gradient }}
+              >
+                Buat Target Pertama
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {topGoals.map((goal) => {
+                const collected = contributions
+                  .filter((c) => c.goal_id === goal.id)
+                  .reduce((acc, c) => acc + c.amount, 0);
+                const pct = Math.min(100, Math.round((collected / goal.target_amount) * 100));
+
+                return (
+                  <div
+                    key={goal.id}
+                    className="pb-4 last:pb-0 border-b last:border-b-0 border-[var(--dk-border)]"
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="text-sm font-semibold truncate">{goal.title}</h3>
+                      <span className="text-xs font-bold font-mono-num shrink-0">
+                        {pct}%
+                      </span>
+                    </div>
+                    <div className="h-2.5 rounded-full bg-[var(--dk-bg-alt)] overflow-hidden mt-2">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{ width: `${pct}%`, background: theme.gradient }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-[var(--dk-text-subtle)] font-mono-num mt-1.5">
+                      <span>{formatRupiah(collected)}</span>
+                      <span>Target {formatRupiah(goal.target_amount)}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Recent Transactions */}
+        <section className="lg:col-span-7 dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-base font-bold tracking-tight">Transaksi Terbaru</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('transactions')}
+              className="dk-tactile text-xs font-semibold flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-[var(--dk-surface-hover)] cursor-pointer"
+              style={{ color: theme.from }}
+            >
+              <span>Lihat Semua</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {recentTransactions.length === 0 ? (
+            <div className="py-8 text-center">
+              <p className="text-sm text-[var(--dk-text-subtle)]">
+                Belum ada catatan pemasukan atau pengeluaran.
+              </p>
+              <button
+                type="button"
+                onClick={onOpenNewTransaction}
+                className="dk-tactile mt-3 h-10 px-4 rounded-xl text-white text-xs font-semibold cursor-pointer"
+                style={{ background: theme.gradient }}
+              >
+                Tambah Transaksi
+              </button>
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--dk-border)]">
+              {recentTransactions.map((tx) => {
+                const ownerName = tx.user_id === 'user_1' ? user1 : user2;
+                const isIncome = tx.type === 'income';
+                return (
+                  <div
+                    key={tx.id}
+                    className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold truncate">
+                        {tx.note || tx.category}
+                      </p>
+                      <p className="text-xs text-[var(--dk-text-subtle)] mt-0.5 truncate">
+                        <span>{ownerName}</span>
+                        <span aria-hidden="true"> · </span>
+                        <span>{tx.category}</span>
+                        <span aria-hidden="true"> · </span>
+                        <span>{formatDateId(tx.transaction_date)}</span>
+                      </p>
+                    </div>
+                    <span
+                      className={`text-sm font-bold font-mono-num shrink-0 ${
+                        isIncome
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-red-600 dark:text-red-400'
+                      }`}
+                    >
+                      {isIncome ? '+' : '-'} {formatRupiah(tx.amount)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,896 @@
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Pencil,
+  PiggyBank,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  DepositBurstEffect,
+  GradientTheme,
+  MutationResult,
+  SavingsContribution,
+  SavingsGoal,
+  Transaction,
+  UserId,
+  UserProfile,
+} from '../types';
+import {
+  estimateGoalEta,
+  formatDateId,
+  formatNumberInput,
+  formatRupiah,
+  getMonthYearKey,
+  parseNumberInput,
+} from '../utils/format';
+import { AnimatedNumber } from './AnimatedNumber';
+
+interface SavingsViewProps {
+  theme: GradientTheme;
+  activeUser: UserId;
+  profiles: UserProfile[];
+  transactions: Transaction[];
+  goals: SavingsGoal[];
+  contributions: SavingsContribution[];
+  onAddGoal: (input: { title: string; target_amount: number }) => Promise<MutationResult>;
+  onUpdateGoal: (
+    id: string,
+    input: { title: string; target_amount: number }
+  ) => Promise<MutationResult>;
+  onDeleteGoal: (id: string) => Promise<MutationResult>;
+  onAddContribution: (input: {
+    goal_id: string;
+    user_id: UserId;
+    amount: number;
+    note: string;
+  }) => Promise<MutationResult>;
+  onUpdateContribution: (
+    id: string,
+    input: { user_id: UserId; amount: number; note: string }
+  ) => Promise<MutationResult>;
+  onDeleteContribution: (id: string) => Promise<MutationResult>;
+}
+
+const PARTICLE_VECTORS = [
+  { x: -110, y: -70, rotate: 45, size: 10 },
+  { x: -75, y: -105, rotate: 120, size: 8 },
+  { x: -20, y: -120, rotate: 20, size: 11 },
+  { x: 30, y: -115, rotate: 75, size: 9 },
+  { x: 90, y: -95, rotate: 140, size: 10 },
+  { x: 120, y: -45, rotate: 50, size: 8 },
+  { x: -125, y: 15, rotate: 95, size: 9 },
+  { x: 125, y: 20, rotate: 160, size: 10 },
+  { x: -85, y: 75, rotate: 30, size: 8 },
+  { x: 85, y: 70, rotate: 110, size: 9 },
+  { x: -30, y: 95, rotate: 65, size: 7 },
+  { x: 40, y: 90, rotate: 15, size: 8 },
+];
+
+export const SavingsView: React.FC<SavingsViewProps> = ({
+  theme,
+  activeUser,
+  profiles,
+  transactions,
+  goals,
+  contributions,
+  onAddGoal,
+  onUpdateGoal,
+  onDeleteGoal,
+  onAddContribution,
+  onUpdateContribution,
+  onDeleteContribution,
+}) => {
+  const user1 = profiles.find((p) => p.id === 'user_1')?.display_name ?? 'Pengguna 1';
+  const user2 = profiles.find((p) => p.id === 'user_2')?.display_name ?? 'Pengguna 2';
+
+  // Goal Create/Edit Modal state
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
+  const [editingGoal, setEditingGoal] = useState<SavingsGoal | null>(null);
+  const [goalTitle, setGoalTitle] = useState('');
+  const [goalTargetInput, setGoalTargetInput] = useState('');
+  const [goalError, setGoalError] = useState<string | null>(null);
+  const [goalBusy, setGoalBusy] = useState(false);
+
+  // Deposit / Edit Contribution Modal state
+  const [depositGoal, setDepositGoal] = useState<SavingsGoal | null>(null);
+  const [editingContrib, setEditingContrib] = useState<SavingsContribution | null>(null);
+  const [contribAmountInput, setContribAmountInput] = useState('');
+  const [contribNote, setContribNote] = useState('');
+  const [contribError, setContribError] = useState<string | null>(null);
+  const [contribBusy, setContribBusy] = useState(false);
+
+  // Expanded goal histories
+  const [expandedGoals, setExpandedGoals] = useState<Record<string, boolean>>({});
+
+  // Confirm delete states
+  const [deleteGoalTarget, setDeleteGoalTarget] = useState<SavingsGoal | null>(null);
+  const [deleteContribTarget, setDeleteContribTarget] = useState<SavingsContribution | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  // Deposit animation state
+  const [burstEffect, setBurstEffect] = useState<DepositBurstEffect | null>(null);
+
+  useEffect(() => {
+    if (!burstEffect) return;
+    const timer = setTimeout(() => {
+      setBurstEffect(null);
+    }, 1850);
+    return () => clearTimeout(timer);
+  }, [burstEffect]);
+
+  const openNewGoalModal = () => {
+    setEditingGoal(null);
+    setGoalTitle('');
+    setGoalTargetInput('');
+    setGoalError(null);
+    setGoalModalOpen(true);
+  };
+
+  const openEditGoalModal = (goal: SavingsGoal) => {
+    setEditingGoal(goal);
+    setGoalTitle(goal.title);
+    setGoalTargetInput(goal.target_amount.toLocaleString('id-ID'));
+    setGoalError(null);
+    setGoalModalOpen(true);
+  };
+
+  const handleSaveGoal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = parseNumberInput(goalTargetInput);
+    if (!goalTitle.trim()) {
+      setGoalError('Nama target wajib diisi.');
+      return;
+    }
+    if (target <= 0) {
+      setGoalError('Nominal target harus lebih dari Rp 0.');
+      return;
+    }
+
+    setGoalBusy(true);
+    setGoalError(null);
+    const res = editingGoal
+      ? await onUpdateGoal(editingGoal.id, { title: goalTitle, target_amount: target })
+      : await onAddGoal({ title: goalTitle, target_amount: target });
+    setGoalBusy(false);
+
+    if (!res.ok) {
+      setGoalError(res.error ?? 'Gagal menyimpan target tabungan.');
+      return;
+    }
+    setGoalModalOpen(false);
+  };
+
+  const openDepositModal = (goal: SavingsGoal) => {
+    setDepositGoal(goal);
+    setEditingContrib(null);
+    setContribAmountInput('');
+    setContribNote('');
+    setContribError(null);
+  };
+
+  const openEditContribModal = (goal: SavingsGoal, contrib: SavingsContribution) => {
+    setDepositGoal(goal);
+    setEditingContrib(contrib);
+    setContribAmountInput(contrib.amount.toLocaleString('id-ID'));
+    setContribNote(contrib.note);
+    setContribError(null);
+  };
+
+  const handleSaveContribution = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!depositGoal) return;
+    const amount = parseNumberInput(contribAmountInput);
+    if (amount <= 0) {
+      setContribError('Nominal setoran harus lebih dari Rp 0.');
+      return;
+    }
+
+    const previousCollected = contributions
+      .filter((c) => c.goal_id === depositGoal.id)
+      .reduce((acc, c) => acc + c.amount, 0);
+
+    setContribBusy(true);
+    setContribError(null);
+
+    const res = editingContrib
+      ? await onUpdateContribution(editingContrib.id, {
+          user_id: editingContrib.user_id,
+          amount,
+          note: contribNote,
+        })
+      : await onAddContribution({
+          goal_id: depositGoal.id,
+          user_id: activeUser,
+          amount,
+          note: contribNote,
+        });
+
+    setContribBusy(false);
+
+    if (!res.ok) {
+      // Keep modal open and input intact
+      setContribError(res.error ?? 'Gagal menyimpan setoran.');
+      return;
+    }
+
+    if (!editingContrib) {
+      const nextTotal = previousCollected + amount;
+      const reachedTarget =
+        previousCollected < depositGoal.target_amount &&
+        nextTotal >= depositGoal.target_amount;
+      setBurstEffect({
+        goalId: depositGoal.id,
+        addedAmount: amount,
+        reachedTarget,
+        timestamp: Date.now(),
+      });
+    }
+
+    setDepositGoal(null);
+    setEditingContrib(null);
+  };
+
+  const handleConfirmDeleteGoal = async () => {
+    if (!deleteGoalTarget) return;
+    setDeleteBusy(true);
+    const res = await onDeleteGoal(deleteGoalTarget.id);
+    setDeleteBusy(false);
+    if (res.ok) setDeleteGoalTarget(null);
+  };
+
+  const handleConfirmDeleteContrib = async () => {
+    if (!deleteContribTarget) return;
+    setDeleteBusy(true);
+    const res = await onDeleteContribution(deleteContribTarget.id);
+    setDeleteBusy(false);
+    if (res.ok) setDeleteContribTarget(null);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight">Tabungan Bersama</h1>
+          <p className="text-sm text-[var(--dk-text-subtle)] mt-0.5">
+            Pantau progres target berdua dan kontribusi masing-masing pengguna
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={openNewGoalModal}
+          className="dk-tactile h-12 px-5 rounded-2xl text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+          style={{ background: theme.gradient }}
+        >
+          <Plus className="w-4 h-4" />
+          <span>Target Baru</span>
+        </button>
+      </div>
+
+      {goals.length === 0 ? (
+        <div className="dk-surface border border-[var(--dk-border)] rounded-3xl p-10 text-center">
+          <div
+            className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center text-white mb-4"
+            style={{ background: theme.gradient }}
+          >
+            <PiggyBank className="w-7 h-7" />
+          </div>
+          <h2 className="text-lg font-bold">Belum Ada Target Tabungan</h2>
+          <p className="text-sm text-[var(--dk-text-subtle)] mt-1.5 max-w-md mx-auto">
+            Buat target bersama seperti Dana Darurat, Liburan, atau DP Rumah untuk mulai menabung berdua.
+          </p>
+          <button
+            type="button"
+            onClick={openNewGoalModal}
+            className="dk-tactile mt-5 h-11 px-6 rounded-2xl text-white text-sm font-semibold cursor-pointer"
+            style={{ background: theme.gradient }}
+          >
+            Buat Target Tabungan
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {goals.map((goal) => {
+            const goalContribs = contributions.filter((c) => c.goal_id === goal.id);
+            const collected = goalContribs.reduce((acc, c) => acc + c.amount, 0);
+            const u1Total = goalContribs
+              .filter((c) => c.user_id === 'user_1')
+              .reduce((acc, c) => acc + c.amount, 0);
+            const u2Total = goalContribs
+              .filter((c) => c.user_id === 'user_2')
+              .reduce((acc, c) => acc + c.amount, 0);
+
+            const pct = Math.min(100, Math.round((collected / goal.target_amount) * 100));
+            const u1Pct = collected > 0 ? Math.round((u1Total / collected) * 100) : 0;
+            const u2Pct = collected > 0 ? 100 - u1Pct : 0;
+            const remaining = Math.max(0, goal.target_amount - collected);
+            const etaLabel = estimateGoalEta(goalContribs, remaining);
+            const isExpanded = Boolean(expandedGoals[goal.id]);
+            const isBursting = burstEffect?.goalId === goal.id;
+
+            return (
+              <motion.article
+                key={goal.id}
+                layout
+                className="relative dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 overflow-visible"
+              >
+                {/* 100% Target Reached Geometric Particle Burst */}
+                <AnimatePresence>
+                  {isBursting && burstEffect.reachedTarget && (
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 flex items-center justify-center pointer-events-none z-20"
+                    >
+                      {PARTICLE_VECTORS.map((vec, idx) => (
+                        <motion.span
+                          key={`${burstEffect.timestamp}-${idx}`}
+                          initial={{ x: 0, y: 0, scale: 0.4, opacity: 1, rotate: 0 }}
+                          animate={{
+                            x: vec.x,
+                            y: vec.y,
+                            scale: [0.6, 1.15, 0],
+                            opacity: [1, 1, 0],
+                            rotate: vec.rotate,
+                          }}
+                          transition={{ duration: 1.15, ease: [0.16, 1, 0.3, 1] }}
+                          className="absolute rounded-sm"
+                          style={{
+                            width: vec.size,
+                            height: vec.size,
+                            background: idx % 2 === 0 ? theme.from : theme.to,
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </AnimatePresence>
+
+                {/* Card Header */}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 className="text-lg font-bold tracking-tight truncate">
+                      {goal.title}
+                    </h2>
+                    <p className="text-xs text-[var(--dk-text-subtle)] mt-0.5">
+                      {etaLabel}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditGoalModal(goal)}
+                      aria-label="Edit target tabungan"
+                      className="dk-tactile w-9 h-9 rounded-xl border border-[var(--dk-border)] flex items-center justify-center text-[var(--dk-text-muted)] hover:bg-[var(--dk-surface-hover)] cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteGoalTarget(goal)}
+                      aria-label="Hapus target tabungan"
+                      className="dk-tactile w-9 h-9 rounded-xl border border-[var(--dk-border)] flex items-center justify-center text-red-500 hover:bg-red-500/10 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Animated Balance + Floating +Rp Badge */}
+                <div className="relative mt-4 flex items-baseline justify-between gap-2">
+                  <div>
+                    <AnimatedNumber
+                      value={collected}
+                      formatter={(val) => formatRupiah(Math.round(val))}
+                      className="text-2xl sm:text-3xl font-extrabold font-mono-num"
+                    />
+                    <span className="block text-xs text-[var(--dk-text-subtle)] font-mono-num mt-0.5">
+                      dari target {formatRupiah(goal.target_amount)}
+                    </span>
+                  </div>
+
+                  <AnimatedNumber
+                    value={pct}
+                    formatter={(val) => `${Math.round(val)}%`}
+                    className="text-xl font-extrabold font-mono-num"
+                  />
+
+                  {isBursting && (
+                    <span
+                      key={burstEffect.timestamp}
+                      className="dk-float-badge absolute right-0 -top-6 px-3 py-1 rounded-xl text-white text-xs font-bold font-mono-num shadow-md pointer-events-none"
+                      style={{ background: theme.gradient }}
+                    >
+                      +{formatRupiah(burstEffect.addedAmount)}
+                    </span>
+                  )}
+                </div>
+
+                {/* Progress bar with shimmer & surge */}
+                <div className="mt-3 h-3.5 rounded-full bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] overflow-hidden">
+                  <div
+                    className={`dk-shimmer-bar h-full rounded-full transition-all duration-700 ease-out ${
+                      isBursting ? 'is-surging' : ''
+                    }`}
+                    style={{
+                      width: `${pct}%`,
+                      background: theme.gradient,
+                    }}
+                  />
+                </div>
+
+                {/* Per-user contribution breakdown */}
+                <div className="mt-4 pt-4 border-t border-[var(--dk-border)] grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-[var(--dk-text-subtle)]">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: theme.from }}
+                      />
+                      <span className="truncate font-medium">{user1}</span>
+                      <span className="font-mono-num">({u1Pct}%)</span>
+                    </div>
+                    <p className="font-bold font-mono-num text-sm mt-1">
+                      {formatRupiah(u1Total)}
+                    </p>
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1.5 text-[var(--dk-text-subtle)]">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: theme.to }}
+                      />
+                      <span className="truncate font-medium">{user2}</span>
+                      <span className="font-mono-num">({u2Pct}%)</span>
+                    </div>
+                    <p className="font-bold font-mono-num text-sm mt-1">
+                      {formatRupiah(u2Total)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Actions row */}
+                <div className="mt-5 flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => openDepositModal(goal)}
+                    className="dk-tactile flex-1 h-11 px-4 rounded-xl text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                    style={{ background: theme.gradient }}
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Setor Tabungan</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedGoals((prev) => ({
+                        ...prev,
+                        [goal.id]: !prev[goal.id],
+                      }))
+                    }
+                    className="dk-tactile h-11 px-3.5 rounded-xl border border-[var(--dk-border)] text-xs font-semibold flex items-center gap-1.5 hover:bg-[var(--dk-surface-hover)] cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Riwayat ({goalContribs.length})</span>
+                    {isExpanded ? (
+                      <ChevronUp className="w-4 h-4" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+
+                {/* Contribution history inside goal */}
+                <AnimatePresence>
+                  {isExpanded && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.22 }}
+                      className="overflow-hidden"
+                    >
+                      <div className="mt-4 pt-4 border-t border-[var(--dk-border)] space-y-2.5">
+                        {goalContribs.length === 0 ? (
+                          <p className="text-xs text-[var(--dk-text-subtle)] text-center py-3">
+                            Belum ada riwayat setoran untuk target ini.
+                          </p>
+                        ) : (
+                          goalContribs.map((c) => {
+                            const ownerName = c.user_id === 'user_1' ? user1 : user2;
+                            return (
+                              <div
+                                key={c.id}
+                                className="flex items-center justify-between gap-2 py-2 border-b last:border-b-0 border-[var(--dk-border)]"
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold truncate">
+                                    {ownerName}
+                                    {c.note ? ` · ${c.note}` : ''}
+                                  </p>
+                                  <p className="text-[11px] text-[var(--dk-text-subtle)]">
+                                    {formatDateId(c.created_at)}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span className="text-xs font-bold font-mono-num text-emerald-600 dark:text-emerald-400">
+                                    +{formatRupiah(c.amount)}
+                                  </span>
+                                  {c.user_id === activeUser && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditContribModal(goal, c)}
+                                        aria-label="Edit setoran"
+                                        className="dk-tactile w-8 h-8 rounded-lg border border-[var(--dk-border)] flex items-center justify-center text-[var(--dk-text-muted)] hover:bg-[var(--dk-bg-alt)] cursor-pointer"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDeleteContribTarget(c)}
+                                        aria-label="Hapus setoran"
+                                        className="dk-tactile w-8 h-8 rounded-lg border border-[var(--dk-border)] flex items-center justify-center text-red-500 hover:bg-red-500/10 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Goal Create / Edit Modal */}
+      <AnimatePresence>
+        {goalModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-0 sm:p-4"
+            onClick={() => setGoalModalOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 30 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 20 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl"
+            >
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-lg font-bold">
+                  {editingGoal ? 'Edit Target Tabungan' : 'Target Tabungan Baru'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setGoalModalOpen(false)}
+                  aria-label="Tutup"
+                  className="dk-tactile w-9 h-9 rounded-xl border border-[var(--dk-border)] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveGoal} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--dk-text-muted)] mb-1.5">
+                    Nama Target
+                  </label>
+                  <input
+                    type="text"
+                    value={goalTitle}
+                    onChange={(e) => setGoalTitle(e.target.value)}
+                    placeholder="Contoh: Dana Darurat, Liburan Bali"
+                    maxLength={80}
+                    className="w-full h-11 px-3.5 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                    autoFocus
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--dk-text-muted)] mb-1.5">
+                    Nominal Target (Rupiah)
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-[var(--dk-text-subtle)]">
+                      Rp
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={goalTargetInput}
+                      onChange={(e) => setGoalTargetInput(formatNumberInput(e.target.value))}
+                      placeholder="10.000.000"
+                      className="w-full h-12 pl-11 pr-4 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-base font-bold font-mono-num focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                    />
+                  </div>
+                </div>
+
+                {goalError && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-medium">
+                    {goalError}
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setGoalModalOpen(false)}
+                    className="dk-tactile h-11 px-4 rounded-xl border border-[var(--dk-border)] text-sm font-semibold cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={goalBusy}
+                    className="dk-tactile h-11 px-5 rounded-xl text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
+                    style={{ background: theme.gradient }}
+                  >
+                    {goalBusy ? 'Menyimpan...' : 'Simpan Target'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Deposit / Edit Contribution Modal */}
+      <AnimatePresence>
+        {depositGoal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-0 sm:p-4"
+            onClick={() => setDepositGoal(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 30 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 20 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl"
+            >
+              <div className="flex items-center justify-between mb-4">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-bold truncate">
+                    {editingContrib ? 'Edit Setoran' : 'Setor Tabungan'}
+                  </h2>
+                  <p className="text-xs text-[var(--dk-text-subtle)] truncate">
+                    Target: {depositGoal.title}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDepositGoal(null)}
+                  aria-label="Tutup"
+                  className="dk-tactile w-9 h-9 rounded-xl border border-[var(--dk-border)] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveContribution} className="space-y-4">
+                {(() => {
+                  const now = new Date();
+                  const curMonth = now.getMonth();
+                  const curYear = now.getFullYear();
+                  const targetUid = editingContrib ? editingContrib.user_id : activeUser;
+                  const targetName = targetUid === 'user_1' ? user1 : user2;
+                  const uTx = transactions.filter((t) => {
+                    const k = getMonthYearKey(t.transaction_date);
+                    return t.user_id === targetUid && k?.month === curMonth && k?.year === curYear;
+                  });
+                  const uIncome = uTx
+                    .filter((t) => t.type === 'income')
+                    .reduce((acc, t) => acc + t.amount, 0);
+                  const uExpense = uTx
+                    .filter((t) => t.type === 'expense')
+                    .reduce((acc, t) => acc + t.amount, 0);
+                  const uSaved = contributions
+                    .filter((c) => {
+                      const k = getMonthYearKey(c.created_at);
+                      return (
+                        c.user_id === targetUid &&
+                        k?.month === curMonth &&
+                        k?.year === curYear &&
+                        c.id !== editingContrib?.id
+                      );
+                    })
+                    .reduce((acc, c) => acc + c.amount, 0);
+                  const availableBalance = uIncome - uExpense - uSaved;
+                  const typedAmount = parseNumberInput(contribAmountInput);
+                  const remainingAfterDeposit = availableBalance - typedAmount;
+
+                  return (
+                    <div className="px-3.5 py-2.5 rounded-xl bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] text-xs space-y-1">
+                      <div className="flex items-center justify-between text-[var(--dk-text-subtle)]">
+                        <span>Penyetor</span>
+                        <strong className="text-[var(--dk-text)]">{targetName}</strong>
+                      </div>
+                      <div className="flex items-center justify-between text-[var(--dk-text-subtle)]">
+                        <span>Sisa saldo bulan ini</span>
+                        <strong className="font-mono-num text-[var(--dk-text)]">
+                          {formatRupiah(availableBalance)}
+                        </strong>
+                      </div>
+                      {typedAmount > 0 && (
+                        <div className="flex items-center justify-between pt-1 border-t border-[var(--dk-border)] text-[var(--dk-text-subtle)]">
+                          <span>Saldo setelah setor</span>
+                          <strong
+                            className={`font-mono-num ${
+                              remainingAfterDeposit < 0
+                                ? 'text-red-600 dark:text-red-400'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                          >
+                            {formatRupiah(remainingAfterDeposit)}
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--dk-text-muted)] mb-1.5">
+                    Nominal Setoran (Rupiah)
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-[var(--dk-text-subtle)]">
+                      Rp
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={contribAmountInput}
+                      onChange={(e) => setContribAmountInput(formatNumberInput(e.target.value))}
+                      placeholder="500.000"
+                      className="w-full h-12 pl-11 pr-4 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-lg font-bold font-mono-num focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                      autoFocus
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--dk-text-muted)] mb-1.5">
+                    Catatan (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={contribNote}
+                    onChange={(e) => setContribNote(e.target.value)}
+                    placeholder="Contoh: Sisihan gaji bulan ini"
+                    maxLength={100}
+                    className="w-full h-11 px-3.5 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                  />
+                </div>
+
+                {contribError && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-medium">
+                    {contribError}
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setDepositGoal(null)}
+                    className="dk-tactile h-11 px-4 rounded-xl border border-[var(--dk-border)] text-sm font-semibold cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={contribBusy}
+                    className="dk-tactile h-11 px-5 rounded-xl text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
+                    style={{ background: theme.gradient }}
+                  >
+                    {contribBusy
+                      ? 'Menyimpan...'
+                      : editingContrib
+                      ? 'Simpan Perubahan'
+                      : 'Setor Sekarang'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Delete Goal Confirmation */}
+      {deleteGoalTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          onClick={() => !deleteBusy && setDeleteGoalTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm dk-surface border border-[var(--dk-border)] rounded-3xl p-6 shadow-2xl"
+          >
+            <h3 className="text-base font-bold">Hapus Target Tabungan?</h3>
+            <p className="text-sm text-[var(--dk-text-subtle)] mt-2">
+              Target <strong className="text-[var(--dk-text)]">{deleteGoalTarget.title}</strong> dan
+              seluruh riwayat setorannya akan dihapus permanen.
+            </p>
+            <div className="flex justify-end gap-2.5 mt-5">
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => setDeleteGoalTarget(null)}
+                className="dk-tactile h-10 px-4 rounded-xl border border-[var(--dk-border)] text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={handleConfirmDeleteGoal}
+                className="dk-tactile h-10 px-4 rounded-xl bg-red-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                {deleteBusy ? 'Menghapus...' : 'Ya, Hapus'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Contribution Confirmation */}
+      {deleteContribTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          onClick={() => !deleteBusy && setDeleteContribTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm dk-surface border border-[var(--dk-border)] rounded-3xl p-6 shadow-2xl"
+          >
+            <h3 className="text-base font-bold">Hapus Riwayat Setoran?</h3>
+            <p className="text-sm text-[var(--dk-text-subtle)] mt-2">
+              Setoran sebesar{' '}
+              <strong className="font-mono-num text-[var(--dk-text)]">
+                {formatRupiah(deleteContribTarget.amount)}
+              </strong>{' '}
+              akan dihapus dan progres target dihitung ulang.
+            </p>
+            <div className="flex justify-end gap-2.5 mt-5">
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => setDeleteContribTarget(null)}
+                className="dk-tactile h-10 px-4 rounded-xl border border-[var(--dk-border)] text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={handleConfirmDeleteContrib}
+                className="dk-tactile h-10 px-4 rounded-xl bg-red-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                {deleteBusy ? 'Menghapus...' : 'Ya, Hapus'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

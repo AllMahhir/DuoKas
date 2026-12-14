@@ -1,0 +1,154 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --dk-bg: #F4F1EA;
+  --dk-bg-alt: #EFECE6;
+  --dk-surface: #FAF8F5;
+  --dk-surface-hover: #F2EEE6;
+  --dk-border: #E2DDD5;
+  --dk-text: #1C1917;
+  --dk-text-muted: #57534E;
+  --dk-text-subtle: #78716C;
+  --dk-gradient: linear-gradient(135deg, #1D4ED8, #06B6D4);
+  --dk-accent-from: #1D4ED8;
+  --dk-accent-to: #06B6D4;
+}
+
+.dark {
+  --dk-bg: #0F1117;
+  --dk-bg-alt: #141720;
+  --dk-surface: #181B24;
+  --dk-surface-hover: #1E222E;
+  --dk-border: #262B38;
+  --dk-text: #F8FAFC;
+  --dk-text-muted: #CBD5E1;
+  --dk-text-subtle: #94A3B8;
+}
+
+@layer base {
+  html {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--dk-bg);
+    color: var(--dk-text);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: var(--dk-bg);
+    color: var(--dk-text);
+    min-height: 100dvh;
+    transition: background-color 220ms cubic-bezier(0.16, 1, 0.3, 1), color 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.dk-surface {
+  background-color: var(--dk-surface);
+  border-color: var(--dk-border);
+}
+
+.dk-bg {
+  background-color: var(--dk-bg);
+}
+
+.dk-gradient {
+  background-image: var(--dk-gradient);
+}
+
+/* Tactile button and interactive card response */
+.dk-tactile {
+  position: relative;
+  overflow: hidden;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms ease, border-color 160ms ease;
+}
+
+.dk-tactile:active {
+  transform: scale(0.965);
+}
+
+.dk-tactile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, rgba(255, 255, 255, 0.28) 0%, transparent 70%);
+  opacity: 0;
+  transform: scale(0.4);
+  transition: opacity 260ms ease, transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.dk-tactile:active::after {
+  opacity: 1;
+  transform: scale(1.25);
+  transition: opacity 60ms ease, transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Shimmer sweep for progress bar surge and splash */
+@keyframes dk-shimmer-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(240%) skewX(-18deg);
+  }
+}
+
+.dk-shimmer-bar {
+  position: relative;
+  overflow: hidden;
+}
+
+.dk-shimmer-bar.is-surging::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
+  animation: dk-shimmer-sweep 850ms cubic-bezier(0.16, 1, 0.3, 1) 1;
+  pointer-events: none;
+}
+
+/* Floating +Rp badge animation */
+@keyframes dk-float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.92);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(-20px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-32px) scale(0.96);
+  }
+}
+
+.dk-float-badge {
+  animation: dk-float-up 1.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dk-tactile:active {
+    transform: none;
+  }
+  .dk-shimmer-bar.is-surging::after,
+  .dk-float-badge {
+    animation: none;
+  }
+}
