@@ -2,7 +2,12 @@ export const SUPABASE_SCHEMA_SQL = `-- =========================================
 -- DuoKas Security-Hardened Multi-Room Schema, RLS & Atomic RPCs
 -- Aman dijalankan ulang (idempotent) tanpa menghapus data yang ada
 -- ============================================================
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+DO $$
+BEGIN
+  CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END $$;
 
 -- 1. Tabel Rooms
 CREATE TABLE IF NOT EXISTS public.rooms (
@@ -76,6 +81,48 @@ DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'rooms' AND column_name = 'room_name'
+  ) THEN
+    ALTER TABLE public.rooms ADD COLUMN room_name TEXT NOT NULL DEFAULT 'Kas Berdua';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'rooms' AND column_name = 'user_1_name'
+  ) THEN
+    ALTER TABLE public.rooms ADD COLUMN user_1_name TEXT NOT NULL DEFAULT 'Pengguna 1';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'rooms' AND column_name = 'user_2_name'
+  ) THEN
+    ALTER TABLE public.rooms ADD COLUMN user_2_name TEXT NOT NULL DEFAULT 'Pengguna 2';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'rooms' AND column_name = 'pin_hash'
+  ) THEN
+    ALTER TABLE public.rooms ADD COLUMN pin_hash TEXT NOT NULL DEFAULT '';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'rooms' AND column_name = 'savings_target'
+  ) THEN
+    ALTER TABLE public.rooms ADD COLUMN savings_target BIGINT NOT NULL DEFAULT 0;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'rooms' AND column_name = 'updated_at'
+  ) THEN
+    ALTER TABLE public.rooms ADD COLUMN updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'transactions' AND column_name = 'room_code'
   ) THEN
     ALTER TABLE public.transactions ADD COLUMN room_code TEXT;
@@ -125,16 +172,24 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_savings_room_idempotency
 CREATE INDEX IF NOT EXISTS idx_room_sessions_room_expires
   ON public.room_sessions (room_code, expires_at);
 
-REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated;
-REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, anon, authenticated;
-REVOKE ALL PRIVILEGES ON ALL ROUTINES IN SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public.rooms FROM PUBLIC, anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public.transactions FROM PUBLIC, anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public.savings_goals FROM PUBLIC, anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public.savings FROM PUBLIC, anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public.room_sessions FROM PUBLIC, anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE public.pin_rate_limits FROM PUBLIC, anon, authenticated;
 
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  REVOKE ALL PRIVILEGES ON TABLES FROM PUBLIC, anon, authenticated;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  REVOKE ALL PRIVILEGES ON SEQUENCES FROM PUBLIC, anon, authenticated;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  REVOKE ALL PRIVILEGES ON ROUTINES FROM PUBLIC, anon, authenticated;
+DO $$
+BEGIN
+  ALTER DEFAULT PRIVILEGES IN SCHEMA public
+    REVOKE ALL PRIVILEGES ON TABLES FROM PUBLIC, anon, authenticated;
+  ALTER DEFAULT PRIVILEGES IN SCHEMA public
+    REVOKE ALL PRIVILEGES ON SEQUENCES FROM PUBLIC, anon, authenticated;
+  ALTER DEFAULT PRIVILEGES IN SCHEMA public
+    REVOKE ALL PRIVILEGES ON ROUTINES FROM PUBLIC, anon, authenticated;
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END $$;
 
 GRANT USAGE ON SCHEMA public TO postgres, service_role;
 GRANT ALL PRIVILEGES ON TABLE
@@ -225,15 +280,24 @@ DO $$
 DECLARE
   pub_tbl TEXT;
 BEGIN
-  FOREACH pub_tbl IN ARRAY ARRAY['rooms', 'transactions', 'savings_goals', 'savings']
-  LOOP
-    IF EXISTS (
-      SELECT 1 FROM pg_publication_tables
-      WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = pub_tbl
-    ) THEN
-      EXECUTE format('ALTER PUBLICATION supabase_realtime DROP TABLE public.%I', pub_tbl);
-    END IF;
-  END LOOP;
+  IF EXISTS (
+    SELECT 1 FROM pg_publication
+    WHERE pubname = 'supabase_realtime' AND NOT puballtables
+  ) THEN
+    FOREACH pub_tbl IN ARRAY ARRAY['rooms', 'transactions', 'savings_goals', 'savings']
+    LOOP
+      IF EXISTS (
+        SELECT 1 FROM pg_publication_tables
+        WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = pub_tbl
+      ) THEN
+        BEGIN
+          EXECUTE format('ALTER PUBLICATION supabase_realtime DROP TABLE public.%I', pub_tbl);
+        EXCEPTION WHEN OTHERS THEN
+          NULL;
+        END;
+      END IF;
+    END LOOP;
+  END IF;
 END $$;
 
 CREATE OR REPLACE FUNCTION public.duokas_create_room_atomic(

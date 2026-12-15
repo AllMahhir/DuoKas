@@ -96,14 +96,23 @@ function mapSupabaseError(err: { code?: string; message?: string } | null): AppE
     code === 'PGRST205' ||
     code === '42P01' ||
     code === '42703' ||
+    code === '42501' ||
     msg.includes('schema cache') ||
     msg.includes('does not exist') ||
     msg.includes('permission denied')
   ) {
+    const causeHint =
+      code === 'PGRST205' || code === '42P01'
+        ? 'Tabel database belum dibuat.'
+        : code === 'PGRST202'
+        ? 'Fungsi RPC database belum dibuat.'
+        : code === '42501' || msg.includes('permission denied')
+        ? 'Izin akses tabel/fungsi untuk service_role belum sesuai.'
+        : 'Skema database perlu diperbarui.';
     return new AppError(
       503,
       'SCHEMA_NOT_READY',
-      'Skema database Supabase belum siap atau perlu diperbarui. Jalankan ulang supabase/schema.sql di SQL Editor Supabase.'
+      `${causeHint} Jalankan ulang skrip SQL di SQL Editor Supabase (${code || 'SCHEMA'}).`
     );
   }
 
@@ -127,6 +136,7 @@ function mapSupabaseError(err: { code?: string; message?: string } | null): AppE
     return new AppError(400, 'INVALID_INPUT', 'Format data tidak valid.');
   }
 
+  console.warn(`DuoKas database warning (code=${code || 'UNKNOWN'})`);
   return new AppError(
     500,
     'DATABASE_ERROR',
