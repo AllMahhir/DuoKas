@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
 import {
   CreateRoomResult,
   MutationResult,
   RoomConfig,
+  RoomSummary,
   SavingsContribution,
   SavingsGoal,
   SyncStatus,
@@ -12,383 +12,247 @@ import {
   UserId,
   UserProfile,
 } from '../types';
-import { generateRoomCode, hashPin, normalizeRoomCode } from '../utils/format';
 
-const LOCAL_STORAGE_DATA_KEY = 'duokas_multiroom_local_db_v1';
-const BROADCAST_CHANNEL_NAME = 'duokas_multiroom_local_sync';
+export interface RoomSessionTicket {
+  room: RoomConfig;
+  sessionToken: string;
+}
 
-interface LocalMultiRoomSnapshot {
-  rooms: Record<string, RoomConfig>;
+export interface CreateRoomWithSessionResult extends CreateRoomResult {
+  sessionToken?: string;
+}
+
+interface RoomStateApiResponse {
+  ok: boolean;
+  room: RoomConfig;
+  memberRole: UserId | null;
   transactions: Transaction[];
   goals: SavingsGoal[];
   contributions: SavingsContribution[];
+  summary: RoomSummary;
+  storageMode: 'supabase' | 'local';
+  error?: string;
+  code?: string;
 }
 
-function createUuid(): string {
+function createIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
+  return `dk_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
 }
 
-function readLocalDb(): LocalMultiRoomSnapshot {
+async function parseJsonSafe<T>(res: Response): Promise<T | null> {
   try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_DATA_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<LocalMultiRoomSnapshot>;
-      return {
-        rooms: parsed.rooms && typeof parsed.rooms === 'object' ? parsed.rooms : {},
-        transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
-        goals: Array.isArray(parsed.goals) ? parsed.goals : [],
-        contributions: Array.isArray(parsed.contributions) ? parsed.contributions : [],
-      };
-    }
+    return (await res.json()) as T;
   } catch {
-    // ignore corrupted local storage
-  }
-  return {
-    rooms: {},
-    transactions: [],
-    goals: [],
-    contributions: [],
-  };
-}
-
-function writeLocalDb(snapshot: LocalMultiRoomSnapshot): void {
-  try {
-    localStorage.setItem(LOCAL_STORAGE_DATA_KEY, JSON.stringify(snapshot));
-  } catch {
-    // ignore storage quota errors
+    return null;
   }
 }
 
-function sortTransactions(list: Transaction[]): Transaction[] {
-  return [...list].sort((a, b) => {
-    const dateCmp = b.transaction_date.localeCompare(a.transaction_date);
-    if (dateCmp !== 0) return dateCmp;
-    return b.created_at.localeCompare(a.created_at);
-  });
-}
-
-function sortGoals(list: SavingsGoal[]): SavingsGoal[] {
-  return [...list].sort((a, b) => a.created_at.localeCompare(b.created_at));
-}
-
-function sortContributions(list: SavingsContribution[]): SavingsContribution[] {
-  return [...list].sort((a, b) => b.created_at.localeCompare(a.created_at));
-}
-
-function extractErrorMessage(err: unknown, fallback: string): string {
-  if (err instanceof Error) return err.message;
-  if (typeof err === 'object' && err !== null && 'message' in err) {
-    return String((err as { message: unknown }).message);
-  }
-  return fallback;
-}
-
-export function useDuoKasStore(activeRoomCode: string | null) {
-  const [loading, setLoading] = useState(Boolean(activeRoomCode));
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>(
-    isSupabaseConfigured ? 'synced' : 'local'
-  );
+export function useDuoKasStore() {
+  const [loading, setLoading] = useState(false);
+  const [storageMode, setStorageMode] = useState<'supabase' | 'local'>('local');
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
   const [syncError, setSyncError] = useState<string | null>(null);
 
+  // Server-issued Bearer session token held strictly in JS memory (never localStorage)
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const sessionTokenRef = useRef<string | null>(null);
+  sessionTokenRef.current = sessionToken;
+
   const [activeRoom, setActiveRoom] = useState<RoomConfig | null>(null);
+  const [memberRole, setMemberRole] = useState<UserId | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [goals, setGoals] = useState<SavingsGoal[]>([]);
   const [contributions, setContributions] = useState<SavingsContribution[]>([]);
+  const [summary, setSummary] = useState<RoomSummary | null>(null);
 
-  const broadcastRef = useRef<BroadcastChannel | null>(null);
-
-  const persistLocalAndBroadcast = useCallback((next: LocalMultiRoomSnapshot) => {
-    writeLocalDb(next);
-    if (broadcastRef.current) {
-      broadcastRef.current.postMessage({ type: 'SYNC_MULTIROOM_SNAPSHOT', payload: next });
-    }
+  // Check backend storage mode on mount
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/health', { cache: 'no-store' })
+      .then((res) => parseJsonSafe<{ ok: boolean; mode?: 'supabase' | 'local' }>(res))
+      .then((data) => {
+        if (cancelled || !data?.mode) return;
+        setStorageMode(data.mode);
+        if (!sessionTokenRef.current) {
+          setSyncStatus(data.mode === 'supabase' ? 'synced' : 'local');
+        }
+      })
+      .catch(() => {
+        // ignore health check network error on initial load
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const applyLocalRoomSlice = useCallback(
-    (snap: LocalMultiRoomSnapshot, roomCode: string) => {
-      const room = snap.rooms[roomCode] ?? null;
-      setActiveRoom(room);
-      setTransactions(
-        sortTransactions(snap.transactions.filter((t) => t.room_code === roomCode))
-      );
-      setGoals(sortGoals(snap.goals.filter((g) => g.room_code === roomCode)));
-      setContributions(
-        sortContributions(snap.contributions.filter((c) => c.room_code === roomCode))
-      );
+  const clearSessionMemory = useCallback(() => {
+    setSessionToken(null);
+    sessionTokenRef.current = null;
+    setActiveRoom(null);
+    setMemberRole(null);
+    setTransactions([]);
+    setGoals([]);
+    setContributions([]);
+    setSummary(null);
+    setSyncError(null);
+  }, []);
+
+  const authedFetch = useCallback(
+    async (
+      url: string,
+      init: RequestInit = {},
+      tokenOverride?: string
+    ): Promise<Response> => {
+      const token = tokenOverride ?? sessionTokenRef.current;
+      const headers = new Headers(init.headers);
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+      if (init.body && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      return fetch(url, {
+        ...init,
+        headers,
+        cache: 'no-store',
+      });
     },
     []
   );
 
-  const fetchRoomFromSupabase = useCallback(async () => {
-    if (!supabase || !activeRoomCode) return;
-    setLoading(true);
-    setSyncStatus('syncing');
-    setSyncError(null);
+  const fetchRoomState = useCallback(
+    async (tokenOverride?: string, silent = false) => {
+      const activeToken = tokenOverride ?? sessionTokenRef.current;
+      if (!activeToken) return;
 
-    try {
-      const [roomRes, txRes, goalsRes, savingsRes] = await Promise.all([
-        supabase
-          .from('rooms')
-          .select('*')
-          .eq('room_code', activeRoomCode)
-          .maybeSingle(),
-        supabase
-          .from('transactions')
-          .select('*')
-          .eq('room_code', activeRoomCode)
-          .order('transaction_date', { ascending: false })
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('savings_goals')
-          .select('*')
-          .eq('room_code', activeRoomCode)
-          .order('created_at', { ascending: true }),
-        supabase
-          .from('savings')
-          .select('*')
-          .eq('room_code', activeRoomCode)
-          .order('created_at', { ascending: false }),
-      ]);
-
-      const firstError =
-        roomRes.error || txRes.error || goalsRes.error || savingsRes.error;
-      if (firstError) throw firstError;
-
-      const roomRow = (roomRes.data as RoomConfig | null) ?? null;
-      if (!roomRow) {
-        setActiveRoom(null);
-        setTransactions([]);
-        setGoals([]);
-        setContributions([]);
-        setSyncStatus('error');
-        setSyncError(`Room ${activeRoomCode} tidak ditemukan di database.`);
-        return;
+      if (!silent) {
+        setLoading(true);
       }
+      setSyncStatus('syncing');
 
-      setActiveRoom({
-        ...roomRow,
-        savings_target: Number(roomRow.savings_target ?? 0),
-      });
+      try {
+        const res = await authedFetch('/api/rooms/state', { method: 'GET' }, activeToken);
+        const data = await parseJsonSafe<RoomStateApiResponse>(res);
 
-      setTransactions(
-        sortTransactions(
-          ((txRes.data as Transaction[] | null) ?? []).map((t) => ({
-            ...t,
-            amount: Number(t.amount),
-          }))
-        )
-      );
-
-      setGoals(
-        sortGoals(
-          ((goalsRes.data as SavingsGoal[] | null) ?? []).map((g) => ({
-            ...g,
-            target_amount: Number(g.target_amount),
-          }))
-        )
-      );
-
-      setContributions(
-        sortContributions(
-          ((savingsRes.data as SavingsContribution[] | null) ?? []).map((c) => ({
-            ...c,
-            amount: Number(c.amount),
-          }))
-        )
-      );
-
-      setSyncStatus('synced');
-    } catch (err) {
-      const msg = extractErrorMessage(err, 'Gagal memuat data room dari Supabase.');
-      setSyncStatus('error');
-      setSyncError(`Gagal terhubung ke database Supabase: ${msg}`);
-    } finally {
-      setLoading(false);
-    }
-  }, [activeRoomCode]);
-
-  useEffect(() => {
-    if (!activeRoomCode) {
-      setActiveRoom(null);
-      setTransactions([]);
-      setGoals([]);
-      setContributions([]);
-      setSyncError(null);
-      setSyncStatus(isSupabaseConfigured ? 'synced' : 'local');
-      setLoading(false);
-      return;
-    }
-
-    if (!isSupabaseConfigured || !supabase) {
-      setLoading(true);
-      const snap = readLocalDb();
-      applyLocalRoomSlice(snap, activeRoomCode);
-      setSyncStatus('local');
-      setSyncError(null);
-      setLoading(false);
-
-      if (typeof BroadcastChannel !== 'undefined') {
-        const bc = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
-        broadcastRef.current = bc;
-        bc.onmessage = (event) => {
-          if (event.data?.type === 'SYNC_MULTIROOM_SNAPSHOT' && event.data.payload) {
-            applyLocalRoomSlice(event.data.payload as LocalMultiRoomSnapshot, activeRoomCode);
-          }
-        };
-        return () => {
-          bc.close();
-          broadcastRef.current = null;
-        };
-      }
-      return;
-    }
-
-    fetchRoomFromSupabase();
-
-    const channel = supabase
-      .channel(`duokas-room-${activeRoomCode}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'rooms',
-          filter: `room_code=eq.${activeRoomCode}`,
-        },
-        (payload) => {
-          if (payload.eventType === 'DELETE') {
-            setActiveRoom(null);
-            return;
-          }
-          const updated = payload.new as RoomConfig;
-          if (updated.room_code !== activeRoomCode) return;
-          setActiveRoom({
-            ...updated,
-            savings_target: Number(updated.savings_target ?? 0),
-          });
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'transactions',
-          filter: `room_code=eq.${activeRoomCode}`,
-        },
-        (payload) => {
-          if (payload.eventType === 'DELETE') {
-            const oldRow = payload.old as { id?: string; room_code?: string };
-            if (oldRow?.room_code && oldRow.room_code !== activeRoomCode) return;
-            if (oldRow?.id) {
-              setTransactions((prev) => prev.filter((t) => t.id !== oldRow.id));
-            }
-          } else {
-            const item = payload.new as Transaction;
-            if (item.room_code !== activeRoomCode) return;
-            const normalized = { ...item, amount: Number(item.amount) };
-            setTransactions((prev) => {
-              const exists = prev.some((t) => t.id === normalized.id);
-              const next = exists
-                ? prev.map((t) => (t.id === normalized.id ? normalized : t))
-                : [normalized, ...prev];
-              return sortTransactions(next);
-            });
-          }
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'savings_goals',
-          filter: `room_code=eq.${activeRoomCode}`,
-        },
-        (payload) => {
-          if (payload.eventType === 'DELETE') {
-            const oldRow = payload.old as { id?: string; room_code?: string };
-            if (oldRow?.room_code && oldRow.room_code !== activeRoomCode) return;
-            if (oldRow?.id) {
-              setGoals((prev) => prev.filter((g) => g.id !== oldRow.id));
-              setContributions((prev) => prev.filter((c) => c.goal_id !== oldRow.id));
-            }
-          } else {
-            const item = payload.new as SavingsGoal;
-            if (item.room_code !== activeRoomCode) return;
-            const normalized = { ...item, target_amount: Number(item.target_amount) };
-            setGoals((prev) => {
-              const exists = prev.some((g) => g.id === normalized.id);
-              const next = exists
-                ? prev.map((g) => (g.id === normalized.id ? normalized : g))
-                : [...prev, normalized];
-              return sortGoals(next);
-            });
-          }
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'savings',
-          filter: `room_code=eq.${activeRoomCode}`,
-        },
-        (payload) => {
-          if (payload.eventType === 'DELETE') {
-            const oldRow = payload.old as { id?: string; room_code?: string };
-            if (oldRow?.room_code && oldRow.room_code !== activeRoomCode) return;
-            if (oldRow?.id) {
-              setContributions((prev) => prev.filter((c) => c.id !== oldRow.id));
-            }
-          } else {
-            const item = payload.new as SavingsContribution;
-            if (item.room_code !== activeRoomCode) return;
-            const normalized = { ...item, amount: Number(item.amount) };
-            setContributions((prev) => {
-              const exists = prev.some((c) => c.id === normalized.id);
-              const next = exists
-                ? prev.map((c) => (c.id === normalized.id ? normalized : c))
-                : [normalized, ...prev];
-              return sortContributions(next);
-            });
-          }
-        }
-      )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          setSyncStatus('synced');
-        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        if (res.status === 401) {
+          clearSessionMemory();
+          setSyncError(data?.error ?? 'Sesi berakhir. Silakan masuk kembali.');
           setSyncStatus('error');
-          setSyncError('Koneksi real-time Supabase terganggu. Pastikan Realtime diaktifkan.');
+          return;
         }
-      });
 
+        if (!res.ok || !data?.ok) {
+          throw new Error(data?.error || 'Gagal memuat data room dari server.');
+        }
+
+        setStorageMode(data.storageMode);
+        setActiveRoom(data.room);
+        setMemberRole(data.memberRole);
+        setTransactions(data.transactions ?? []);
+        setGoals(data.goals ?? []);
+        setContributions(data.contributions ?? []);
+        setSummary(data.summary ?? null);
+        setSyncError(null);
+        setSyncStatus(data.storageMode === 'supabase' ? 'synced' : 'local');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal terhubung ke server.';
+        setSyncStatus('error');
+        setSyncError(msg);
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [authedFetch, clearSessionMemory]
+  );
+
+  // Authenticated SSE subscription (Authorization: Bearer header via fetch stream)
+  useEffect(() => {
+    if (!sessionToken) return;
+
+    const controller = new AbortController();
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let closed = false;
+
+    const connectSse = async () => {
+      try {
+        const res = await fetch('/api/rooms/events', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${sessionToken}`,
+            Accept: 'text/event-stream',
+          },
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+
+        if (res.status === 401) {
+          clearSessionMemory();
+          return;
+        }
+
+        if (!res.ok || !res.body) {
+          throw new Error('SSE unavailable');
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (!closed) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const blocks = buffer.split('\n\n');
+          buffer = blocks.pop() ?? '';
+          for (const block of blocks) {
+            if (block.includes('event: room_updated')) {
+              void fetchRoomState(sessionToken, true);
+            }
+          }
+        }
+      } catch {
+        // Reconnect cleanly unless aborted
+      }
+
+      if (!closed && !controller.signal.aborted) {
+        reconnectTimer = setTimeout(connectSse, 4000);
+      }
+    };
+
+    void connectSse();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchRoomState(sessionToken, true);
+      }
+    };
+    const handleOnline = () => {
+      void fetchRoomState(sessionToken, true);
+    };
     const handleOffline = () => {
       setSyncStatus('error');
       setSyncError('Koneksi internet terputus. Data baru tidak dapat dikirim sampai koneksi pulih.');
     };
-    const handleOnline = () => {
-      fetchRoomFromSupabase();
-    };
 
-    window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
 
     return () => {
-      supabase?.removeChannel(channel);
-      window.removeEventListener('offline', handleOffline);
+      closed = true;
+      controller.abort();
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
     };
-  }, [activeRoomCode, applyLocalRoomSlice, fetchRoomFromSupabase]);
+  }, [sessionToken, clearSessionMemory, fetchRoomState]);
 
   const profiles = useMemo<UserProfile[]>(() => {
     const updated = activeRoom?.updated_at ?? new Date().toISOString();
@@ -406,7 +270,6 @@ export function useDuoKasStore(activeRoomCode: string | null) {
     ];
   }, [activeRoom]);
 
-  // Lobby: Create a brand new isolated room with unique 6-char room_code
   const createRoom = useCallback(
     async (input: {
       room_name: string;
@@ -415,368 +278,227 @@ export function useDuoKasStore(activeRoomCode: string | null) {
       pin: string;
       initial_goal_title?: string;
       initial_goal_target?: number;
-    }): Promise<CreateRoomResult> => {
-      const roomName = input.room_name.trim() || 'Kas Berdua';
-      const u1 = input.user_1_name.trim();
-      const u2 = input.user_2_name.trim();
-      const cleanPin = input.pin.trim();
-
-      if (!u1 || !u2) {
-        return { ok: false, error: 'Nama Pengguna 1 dan Pengguna 2 wajib diisi.' };
-      }
-      if (!/^\d{4,6}$/.test(cleanPin)) {
-        return { ok: false, error: 'PIN Room harus terdiri dari 4 hingga 6 digit angka.' };
-      }
-
-      const pinHash = await hashPin(cleanPin);
-      const now = new Date().toISOString();
-      const initialTarget =
-        input.initial_goal_target && input.initial_goal_target > 0
-          ? input.initial_goal_target
-          : 0;
-
-      if (!isSupabaseConfigured || !supabase) {
-        const snap = readLocalDb();
-        let code = generateRoomCode();
-        let guard = 0;
-        while (snap.rooms[code] && guard < 10) {
-          code = generateRoomCode();
-          guard++;
-        }
-
-        const room: RoomConfig = {
-          room_code: code,
-          room_name: roomName,
-          user_1_name: u1,
-          user_2_name: u2,
-          pin_hash: pinHash,
-          savings_target: initialTarget,
-          created_at: now,
-          updated_at: now,
-        };
-
-        const nextGoals = [...snap.goals];
-        if (initialTarget > 0) {
-          nextGoals.push({
-            id: createUuid(),
-            room_code: code,
-            title: input.initial_goal_title?.trim() || 'Tabungan Bersama',
-            target_amount: initialTarget,
-            created_at: now,
-          });
-        }
-
-        persistLocalAndBroadcast({
-          ...snap,
-          rooms: { ...snap.rooms, [code]: room },
-          goals: nextGoals,
-        });
-        return { ok: true, room };
-      }
-
+    }): Promise<CreateRoomWithSessionResult> => {
       setSyncStatus('syncing');
       setSyncError(null);
+      try {
+        const res = await fetch('/api/rooms/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
+          body: JSON.stringify(input),
+        });
+        const data = await parseJsonSafe<{
+          ok: boolean;
+          room?: RoomConfig;
+          sessionToken?: string;
+          error?: string;
+        }>(res);
 
-      // Generate unique room_code verified against Supabase
-      let uniqueCode = generateRoomCode();
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const candidate = generateRoomCode();
-        const { data: existing, error: checkErr } = await supabase
-          .from('rooms')
-          .select('room_code')
-          .eq('room_code', candidate)
-          .maybeSingle();
-        if (checkErr) {
+        if (!res.ok || !data?.ok || !data.room || !data.sessionToken) {
           setSyncStatus('error');
           return {
             ok: false,
-            error: `Gagal memeriksa ketersediaan Kode Room: ${checkErr.message}`,
+            error: data?.error ?? 'Gagal membuat Room baru.',
           };
         }
-        if (!existing) {
-          uniqueCode = candidate;
-          break;
-        }
-      }
 
-      const { data: createdRoom, error: createErr } = await supabase
-        .from('rooms')
-        .insert({
-          room_code: uniqueCode,
-          room_name: roomName,
-          user_1_name: u1,
-          user_2_name: u2,
-          pin_hash: pinHash,
-          savings_target: initialTarget,
-          updated_at: now,
-        })
-        .select()
-        .single();
-
-      if (createErr) {
-        setSyncStatus('error');
+        setSyncStatus(storageMode === 'supabase' ? 'synced' : 'local');
         return {
-          ok: false,
-          error: `Gagal membuat Room di Supabase: ${createErr.message}`,
+          ok: true,
+          room: data.room,
+          sessionToken: data.sessionToken,
         };
+      } catch {
+        setSyncStatus('error');
+        return { ok: false, error: 'Gagal menghubungi server saat membuat Room.' };
       }
-
-      if (initialTarget > 0) {
-        await supabase.from('savings_goals').insert({
-          room_code: uniqueCode,
-          title: input.initial_goal_title?.trim() || 'Tabungan Bersama',
-          target_amount: initialTarget,
-        });
-      }
-
-      setSyncStatus('synced');
-      return {
-        ok: true,
-        room: {
-          ...(createdRoom as RoomConfig),
-          savings_target: Number((createdRoom as RoomConfig).savings_target ?? 0),
-        },
-      };
     },
-    [persistLocalAndBroadcast]
+    [storageMode]
   );
 
-  // Lobby: Join / Open an existing room using room_code + PIN
   const joinRoom = useCallback(
-    async (input: { room_code: string; pin: string }): Promise<CreateRoomResult> => {
-      const code = normalizeRoomCode(input.room_code);
-      const cleanPin = input.pin.trim();
+    async (input: {
+      room_code: string;
+      pin: string;
+    }): Promise<CreateRoomWithSessionResult> => {
+      setSyncStatus('syncing');
+      setSyncError(null);
+      try {
+        const res = await fetch('/api/rooms/join', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
+          body: JSON.stringify(input),
+        });
+        const data = await parseJsonSafe<{
+          ok: boolean;
+          room?: RoomConfig;
+          sessionToken?: string;
+          error?: string;
+        }>(res);
 
-      if (code.length !== 6) {
-        return { ok: false, error: 'Masukkan Kode Room 6 karakter yang valid (misal: DK8492).' };
-      }
-      if (!/^\d{4,6}$/.test(cleanPin)) {
-        return { ok: false, error: 'Masukkan PIN 4 hingga 6 digit angka.' };
-      }
-
-      const pinHash = await hashPin(cleanPin);
-
-      if (!isSupabaseConfigured || !supabase) {
-        const snap = readLocalDb();
-        const found = snap.rooms[code];
-        if (!found) {
+        if (!res.ok || !data?.ok || !data.room || !data.sessionToken) {
+          setSyncStatus(res.status >= 500 ? 'error' : storageMode === 'supabase' ? 'synced' : 'local');
           return {
             ok: false,
-            error: `Room ${code} tidak ditemukan di perangkat ini.`,
+            error: data?.error ?? 'Kode Room atau PIN tidak valid.',
           };
         }
-        if (found.pin_hash !== pinHash) {
-          return { ok: false, error: 'PIN salah untuk Room tersebut.' };
+
+        setSyncStatus(storageMode === 'supabase' ? 'synced' : 'local');
+        return {
+          ok: true,
+          room: data.room,
+          sessionToken: data.sessionToken,
+        };
+      } catch {
+        setSyncStatus('error');
+        return { ok: false, error: 'Gagal menghubungi server saat memeriksa Room.' };
+      }
+    },
+    [storageMode]
+  );
+
+  const activateSession = useCallback(
+    async (ticket: RoomSessionTicket) => {
+      setSessionToken(ticket.sessionToken);
+      sessionTokenRef.current = ticket.sessionToken;
+      setActiveRoom(ticket.room);
+      setMemberRole(null);
+      await fetchRoomState(ticket.sessionToken, false);
+    },
+    [fetchRoomState]
+  );
+
+  const selectMemberRole = useCallback(
+    async (role: UserId): Promise<MutationResult> => {
+      if (!sessionTokenRef.current) {
+        return { ok: false, error: 'Sesi belum aktif.' };
+      }
+      try {
+        const res = await authedFetch('/api/rooms/select-role', {
+          method: 'POST',
+          body: JSON.stringify({ role }),
+        });
+        const data = await parseJsonSafe<{ ok: boolean; memberRole?: UserId; error?: string }>(res);
+        if (res.status === 401) {
+          clearSessionMemory();
+          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
         }
-        return { ok: true, room: found };
-      }
-
-      setSyncStatus('syncing');
-      setSyncError(null);
-      const { data, error } = await supabase
-        .from('rooms')
-        .select('*')
-        .eq('room_code', code)
-        .maybeSingle();
-
-      if (error) {
-        setSyncStatus('error');
-        return {
-          ok: false,
-          error: `Gagal mencari Room di Supabase: ${error.message}`,
-        };
-      }
-
-      const roomRow = (data as RoomConfig | null) ?? null;
-      if (!roomRow) {
-        setSyncStatus('synced');
-        return {
-          ok: false,
-          error: `Kode Room "${code}" tidak ditemukan. Periksa kembali kode Anda.`,
-        };
-      }
-
-      if (roomRow.pin_hash !== pinHash) {
-        setSyncStatus('synced');
-        return {
-          ok: false,
-          error: 'PIN tidak cocok untuk Room tersebut.',
-        };
-      }
-
-      setSyncStatus('synced');
-      return {
-        ok: true,
-        room: {
-          ...roomRow,
-          savings_target: Number(roomRow.savings_target ?? 0),
-        },
-      };
-    },
-    []
-  );
-
-  const setSharedPin = useCallback(
-    async (newPin: string): Promise<MutationResult> => {
-      if (!activeRoomCode || !activeRoom) {
-        return { ok: false, error: 'Tidak ada Room aktif.' };
-      }
-      const clean = newPin.trim();
-      if (!/^\d{4,6}$/.test(clean)) {
-        return { ok: false, error: 'PIN harus berupa 4 hingga 6 digit angka.' };
-      }
-      const pinHash = await hashPin(clean);
-      const now = new Date().toISOString();
-
-      if (!isSupabaseConfigured || !supabase) {
-        const snap = readLocalDb();
-        const current = snap.rooms[activeRoomCode];
-        if (!current) return { ok: false, error: 'Room tidak ditemukan.' };
-        const updatedRoom = { ...current, pin_hash: pinHash, updated_at: now };
-        persistLocalAndBroadcast({
-          ...snap,
-          rooms: { ...snap.rooms, [activeRoomCode]: updatedRoom },
-        });
-        setActiveRoom(updatedRoom);
+        if (!res.ok || !data?.ok || !data.memberRole) {
+          return { ok: false, error: data?.error ?? 'Gagal mengunci identitas pengguna.' };
+        }
+        setMemberRole(data.memberRole);
+        await fetchRoomState(sessionTokenRef.current, true);
         return { ok: true };
+      } catch {
+        return { ok: false, error: 'Gagal mengunci identitas ke server.' };
       }
+    },
+    [authedFetch, clearSessionMemory, fetchRoomState]
+  );
 
+  const logout = useCallback(async () => {
+    const token = sessionTokenRef.current;
+    clearSessionMemory();
+    if (!token) return;
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+    } catch {
+      // session already cleared locally; server TTL also expires token
+    }
+  }, [clearSessionMemory]);
+
+  const updatePin = useCallback(
+    async (currentPin: string, newPin: string): Promise<MutationResult> => {
       setSyncStatus('syncing');
       setSyncError(null);
-      const { data, error } = await supabase
-        .from('rooms')
-        .update({ pin_hash: pinHash, updated_at: now })
-        .eq('room_code', activeRoomCode)
-        .select()
-        .single();
-
-      if (error) {
-        setSyncStatus('error');
-        const msg = `Gagal menyimpan PIN ke database: ${error.message}`;
-        setSyncError(msg);
-        return { ok: false, error: msg };
-      }
-      setActiveRoom({
-        ...(data as RoomConfig),
-        savings_target: Number((data as RoomConfig).savings_target ?? 0),
-      });
-      setSyncStatus('synced');
-      return { ok: true };
-    },
-    [activeRoomCode, activeRoom, persistLocalAndBroadcast]
-  );
-
-  const verifySharedPin = useCallback(
-    async (pinAttempt: string): Promise<boolean> => {
-      if (!activeRoom?.pin_hash) return false;
-      const attemptHash = await hashPin(pinAttempt.trim());
-      return attemptHash === activeRoom.pin_hash;
-    },
-    [activeRoom]
-  );
-
-  const updateUserProfile = useCallback(
-    async (userId: UserId, displayName: string): Promise<MutationResult> => {
-      if (!activeRoomCode || !activeRoom) {
-        return { ok: false, error: 'Tidak ada Room aktif.' };
-      }
-      const trimmed = displayName.trim();
-      if (!trimmed) {
-        return { ok: false, error: 'Nama pengguna tidak boleh kosong.' };
-      }
-      const now = new Date().toISOString();
-      const patch =
-        userId === 'user_1'
-          ? { user_1_name: trimmed, updated_at: now }
-          : { user_2_name: trimmed, updated_at: now };
-
-      if (!isSupabaseConfigured || !supabase) {
-        const snap = readLocalDb();
-        const current = snap.rooms[activeRoomCode];
-        if (!current) return { ok: false, error: 'Room tidak ditemukan.' };
-        const updatedRoom = { ...current, ...patch };
-        persistLocalAndBroadcast({
-          ...snap,
-          rooms: { ...snap.rooms, [activeRoomCode]: updatedRoom },
+      try {
+        const res = await authedFetch('/api/rooms/pin', {
+          method: 'PATCH',
+          body: JSON.stringify({ current_pin: currentPin, new_pin: newPin }),
         });
-        setActiveRoom(updatedRoom);
+        const data = await parseJsonSafe<{ ok: boolean; room?: RoomConfig; error?: string }>(res);
+        if (res.status === 401 && !data?.error?.toLowerCase().includes('pin saat ini')) {
+          clearSessionMemory();
+          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+        }
+        if (!res.ok || !data?.ok || !data.room) {
+          setSyncStatus('error');
+          return { ok: false, error: data?.error ?? 'Gagal memperbarui PIN.' };
+        }
+        setActiveRoom(data.room);
+        setSyncStatus(storageMode === 'supabase' ? 'synced' : 'local');
         return { ok: true };
-      }
-
-      setSyncStatus('syncing');
-      setSyncError(null);
-      const { data, error } = await supabase
-        .from('rooms')
-        .update(patch)
-        .eq('room_code', activeRoomCode)
-        .select()
-        .single();
-
-      if (error) {
+      } catch {
         setSyncStatus('error');
-        const msg = `Gagal memperbarui nama pengguna: ${error.message}`;
-        setSyncError(msg);
-        return { ok: false, error: msg };
+        return { ok: false, error: 'Gagal menghubungi server saat mengubah PIN.' };
       }
-
-      setActiveRoom({
-        ...(data as RoomConfig),
-        savings_target: Number((data as RoomConfig).savings_target ?? 0),
-      });
-      setSyncStatus('synced');
-      return { ok: true };
     },
-    [activeRoomCode, activeRoom, persistLocalAndBroadcast]
+    [authedFetch, clearSessionMemory, storageMode]
   );
 
   const updateRoomName = useCallback(
     async (roomName: string): Promise<MutationResult> => {
-      if (!activeRoomCode || !activeRoom) {
-        return { ok: false, error: 'Tidak ada Room aktif.' };
-      }
-      const trimmed = roomName.trim();
-      if (!trimmed) {
-        return { ok: false, error: 'Nama Room tidak boleh kosong.' };
-      }
-      const now = new Date().toISOString();
-
-      if (!isSupabaseConfigured || !supabase) {
-        const snap = readLocalDb();
-        const current = snap.rooms[activeRoomCode];
-        if (!current) return { ok: false, error: 'Room tidak ditemukan.' };
-        const updatedRoom = { ...current, room_name: trimmed, updated_at: now };
-        persistLocalAndBroadcast({
-          ...snap,
-          rooms: { ...snap.rooms, [activeRoomCode]: updatedRoom },
-        });
-        setActiveRoom(updatedRoom);
-        return { ok: true };
-      }
-
       setSyncStatus('syncing');
       setSyncError(null);
-      const { data, error } = await supabase
-        .from('rooms')
-        .update({ room_name: trimmed, updated_at: now })
-        .eq('room_code', activeRoomCode)
-        .select()
-        .single();
-
-      if (error) {
+      try {
+        const res = await authedFetch('/api/rooms/name', {
+          method: 'PATCH',
+          body: JSON.stringify({ room_name: roomName }),
+        });
+        const data = await parseJsonSafe<{ ok: boolean; room?: RoomConfig; error?: string }>(res);
+        if (res.status === 401) {
+          clearSessionMemory();
+          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+        }
+        if (!res.ok || !data?.ok || !data.room) {
+          setSyncStatus('error');
+          return { ok: false, error: data?.error ?? 'Gagal memperbarui nama Room.' };
+        }
+        setActiveRoom(data.room);
+        setSyncStatus(storageMode === 'supabase' ? 'synced' : 'local');
+        return { ok: true };
+      } catch {
         setSyncStatus('error');
-        const msg = `Gagal memperbarui nama Room: ${error.message}`;
-        setSyncError(msg);
-        return { ok: false, error: msg };
+        return { ok: false, error: 'Gagal memperbarui nama Room.' };
       }
-
-      setActiveRoom({
-        ...(data as RoomConfig),
-        savings_target: Number((data as RoomConfig).savings_target ?? 0),
-      });
-      setSyncStatus('synced');
-      return { ok: true };
     },
-    [activeRoomCode, activeRoom, persistLocalAndBroadcast]
+    [authedFetch, clearSessionMemory, storageMode]
+  );
+
+  const updateUserProfile = useCallback(
+    async (_userId: UserId, displayName: string): Promise<MutationResult> => {
+      setSyncStatus('syncing');
+      setSyncError(null);
+      try {
+        const res = await authedFetch('/api/rooms/profile', {
+          method: 'PATCH',
+          body: JSON.stringify({ display_name: displayName }),
+        });
+        const data = await parseJsonSafe<{ ok: boolean; room?: RoomConfig; error?: string }>(res);
+        if (res.status === 401) {
+          clearSessionMemory();
+          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+        }
+        if (!res.ok || !data?.ok || !data.room) {
+          setSyncStatus('error');
+          return { ok: false, error: data?.error ?? 'Gagal memperbarui nama profil.' };
+        }
+        setActiveRoom(data.room);
+        setSyncStatus(storageMode === 'supabase' ? 'synced' : 'local');
+        return { ok: true };
+      } catch {
+        setSyncStatus('error');
+        return { ok: false, error: 'Gagal memperbarui nama pengguna.' };
+      }
+    },
+    [authedFetch, clearSessionMemory, storageMode]
   );
 
   const addTransaction = useCallback(
@@ -788,62 +510,40 @@ export function useDuoKasStore(activeRoomCode: string | null) {
       note: string;
       transaction_date: string;
     }): Promise<MutationResult> => {
-      if (!activeRoomCode) return { ok: false, error: 'Tidak ada Room aktif.' };
-      if (input.amount <= 0) {
-        return { ok: false, error: 'Nominal transaksi harus lebih dari Rp 0.' };
-      }
-
-      if (!isSupabaseConfigured || !supabase) {
-        const item: Transaction = {
-          id: createUuid(),
-          room_code: activeRoomCode,
-          user_id: input.user_id,
-          type: input.type,
-          category: input.category,
-          amount: input.amount,
-          note: input.note.trim(),
-          transaction_date: input.transaction_date,
-          created_at: new Date().toISOString(),
-        };
-        const snap = readLocalDb();
-        const nextAll = [item, ...snap.transactions];
-        persistLocalAndBroadcast({ ...snap, transactions: nextAll });
-        setTransactions(sortTransactions(nextAll.filter((t) => t.room_code === activeRoomCode)));
-        return { ok: true };
-      }
-
       setSyncStatus('syncing');
       setSyncError(null);
-      const { data, error } = await supabase
-        .from('transactions')
-        .insert({
-          room_code: activeRoomCode,
-          user_id: input.user_id,
-          type: input.type,
-          category: input.category,
-          amount: input.amount,
-          note: input.note.trim(),
-          transaction_date: input.transaction_date,
-        })
-        .select()
-        .single();
-
-      if (error) {
+      const idempotencyKey = createIdempotencyKey();
+      try {
+        const res = await authedFetch('/api/transactions', {
+          method: 'POST',
+          headers: { 'Idempotency-Key': idempotencyKey },
+          body: JSON.stringify({
+            type: input.type,
+            category: input.category,
+            amount: input.amount,
+            note: input.note,
+            transaction_date: input.transaction_date,
+          }),
+        });
+        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
+        if (res.status === 401) {
+          clearSessionMemory();
+          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+        }
+        if (!res.ok || !data?.ok) {
+          setSyncStatus('error');
+          const msg = data?.error ?? 'Gagal menyimpan transaksi.';
+          setSyncError(msg);
+          return { ok: false, error: msg };
+        }
+        await fetchRoomState(undefined, true);
+        return { ok: true };
+      } catch {
         setSyncStatus('error');
-        const msg = `Gagal menyimpan transaksi: ${error.message}. Input Anda tetap aman.`;
-        setSyncError(msg);
-        return { ok: false, error: msg };
+        return { ok: false, error: 'Gagal menghubungi server saat menyimpan transaksi.' };
       }
-
-      const created = { ...(data as Transaction), amount: Number((data as Transaction).amount) };
-      setTransactions((prev) => {
-        if (prev.some((t) => t.id === created.id)) return prev;
-        return sortTransactions([created, ...prev]);
-      });
-      setSyncStatus('synced');
-      return { ok: true };
     },
-    [activeRoomCode, persistLocalAndBroadcast]
+    [authedFetch, clearSessionMemory, fetchRoomState]
   );
 
   const updateTransaction = useCallback(
@@ -858,234 +558,155 @@ export function useDuoKasStore(activeRoomCode: string | null) {
         transaction_date: string;
       }
     ): Promise<MutationResult> => {
-      if (!activeRoomCode) return { ok: false, error: 'Tidak ada Room aktif.' };
-      if (input.amount <= 0) {
-        return { ok: false, error: 'Nominal transaksi harus lebih dari Rp 0.' };
-      }
-
-      if (!isSupabaseConfigured || !supabase) {
-        const snap = readLocalDb();
-        const nextAll = snap.transactions.map((t) =>
-          t.id === id && t.room_code === activeRoomCode
-            ? { ...t, ...input, note: input.note.trim() }
-            : t
-        );
-        persistLocalAndBroadcast({ ...snap, transactions: nextAll });
-        setTransactions(sortTransactions(nextAll.filter((t) => t.room_code === activeRoomCode)));
-        return { ok: true };
-      }
-
       setSyncStatus('syncing');
       setSyncError(null);
-      const { data, error } = await supabase
-        .from('transactions')
-        .update({
-          user_id: input.user_id,
-          type: input.type,
-          category: input.category,
-          amount: input.amount,
-          note: input.note.trim(),
-          transaction_date: input.transaction_date,
-        })
-        .eq('id', id)
-        .eq('room_code', activeRoomCode)
-        .select()
-        .single();
-
-      if (error) {
+      try {
+        const res = await authedFetch(`/api/transactions/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            type: input.type,
+            category: input.category,
+            amount: input.amount,
+            note: input.note,
+            transaction_date: input.transaction_date,
+          }),
+        });
+        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
+        if (res.status === 401) {
+          clearSessionMemory();
+          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+        }
+        if (!res.ok || !data?.ok) {
+          setSyncStatus('error');
+          const msg = data?.error ?? 'Gagal memperbarui transaksi.';
+          setSyncError(msg);
+          return { ok: false, error: msg };
+        }
+        await fetchRoomState(undefined, true);
+        return { ok: true };
+      } catch {
         setSyncStatus('error');
-        const msg = `Gagal memperbarui transaksi: ${error.message}. Perubahan Anda belum terkirim.`;
-        setSyncError(msg);
-        return { ok: false, error: msg };
+        return { ok: false, error: 'Gagal menghubungi server saat memperbarui transaksi.' };
       }
-
-      const updated = { ...(data as Transaction), amount: Number((data as Transaction).amount) };
-      setTransactions((prev) => sortTransactions(prev.map((t) => (t.id === id ? updated : t))));
-      setSyncStatus('synced');
-      return { ok: true };
     },
-    [activeRoomCode, persistLocalAndBroadcast]
+    [authedFetch, clearSessionMemory, fetchRoomState]
   );
 
   const deleteTransaction = useCallback(
-    async (id: string): Promise<MutationResult> => {
-      if (!activeRoomCode) return { ok: false, error: 'Tidak ada Room aktif.' };
-
-      if (!isSupabaseConfigured || !supabase) {
-        const snap = readLocalDb();
-        const nextAll = snap.transactions.filter(
-          (t) => !(t.id === id && t.room_code === activeRoomCode)
-        );
-        persistLocalAndBroadcast({ ...snap, transactions: nextAll });
-        setTransactions(sortTransactions(nextAll.filter((t) => t.room_code === activeRoomCode)));
-        return { ok: true };
-      }
-
+    async (id: string, confirmText = 'hapus'): Promise<MutationResult> => {
       setSyncStatus('syncing');
       setSyncError(null);
-      const { error } = await supabase
-        .from('transactions')
-        .delete()
-        .eq('id', id)
-        .eq('room_code', activeRoomCode);
-
-      if (error) {
+      try {
+        const res = await authedFetch(`/api/transactions/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          body: JSON.stringify({ confirmText }),
+        });
+        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
+        if (res.status === 401) {
+          clearSessionMemory();
+          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+        }
+        if (!res.ok || !data?.ok) {
+          setSyncStatus('error');
+          const msg = data?.error ?? 'Gagal menghapus transaksi.';
+          setSyncError(msg);
+          return { ok: false, error: msg };
+        }
+        await fetchRoomState(undefined, true);
+        return { ok: true };
+      } catch {
         setSyncStatus('error');
-        const msg = `Gagal menghapus transaksi: ${error.message}`;
-        setSyncError(msg);
-        return { ok: false, error: msg };
+        return { ok: false, error: 'Gagal menghubungi server saat menghapus transaksi.' };
       }
-
-      setTransactions((prev) => prev.filter((t) => t.id !== id));
-      setSyncStatus('synced');
-      return { ok: true };
     },
-    [activeRoomCode, persistLocalAndBroadcast]
+    [authedFetch, clearSessionMemory, fetchRoomState]
   );
 
   const addSavingsGoal = useCallback(
     async (input: { title: string; target_amount: number }): Promise<MutationResult> => {
-      if (!activeRoomCode) return { ok: false, error: 'Tidak ada Room aktif.' };
-      const title = input.title.trim();
-      if (!title) return { ok: false, error: 'Nama target tabungan wajib diisi.' };
-      if (input.target_amount <= 0) {
-        return { ok: false, error: 'Nominal target harus lebih dari Rp 0.' };
-      }
-
-      if (!isSupabaseConfigured || !supabase) {
-        const goal: SavingsGoal = {
-          id: createUuid(),
-          room_code: activeRoomCode,
-          title,
-          target_amount: input.target_amount,
-          created_at: new Date().toISOString(),
-        };
-        const snap = readLocalDb();
-        const nextAll = [...snap.goals, goal];
-        persistLocalAndBroadcast({ ...snap, goals: nextAll });
-        setGoals(sortGoals(nextAll.filter((g) => g.room_code === activeRoomCode)));
-        return { ok: true };
-      }
-
       setSyncStatus('syncing');
       setSyncError(null);
-      const { data, error } = await supabase
-        .from('savings_goals')
-        .insert({ room_code: activeRoomCode, title, target_amount: input.target_amount })
-        .select()
-        .single();
-
-      if (error) {
+      try {
+        const res = await authedFetch('/api/goals', {
+          method: 'POST',
+          body: JSON.stringify(input),
+        });
+        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
+        if (res.status === 401) {
+          clearSessionMemory();
+          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+        }
+        if (!res.ok || !data?.ok) {
+          setSyncStatus('error');
+          return { ok: false, error: data?.error ?? 'Gagal membuat target tabungan.' };
+        }
+        await fetchRoomState(undefined, true);
+        return { ok: true };
+      } catch {
         setSyncStatus('error');
-        const msg = `Gagal membuat target tabungan: ${error.message}`;
-        setSyncError(msg);
-        return { ok: false, error: msg };
+        return { ok: false, error: 'Gagal menghubungi server saat membuat target.' };
       }
-
-      const created = {
-        ...(data as SavingsGoal),
-        target_amount: Number((data as SavingsGoal).target_amount),
-      };
-      setGoals((prev) => {
-        if (prev.some((g) => g.id === created.id)) return prev;
-        return sortGoals([...prev, created]);
-      });
-      setSyncStatus('synced');
-      return { ok: true };
     },
-    [activeRoomCode, persistLocalAndBroadcast]
+    [authedFetch, clearSessionMemory, fetchRoomState]
   );
 
   const updateSavingsGoal = useCallback(
-    async (id: string, input: { title: string; target_amount: number }): Promise<MutationResult> => {
-      if (!activeRoomCode) return { ok: false, error: 'Tidak ada Room aktif.' };
-      const title = input.title.trim();
-      if (!title) return { ok: false, error: 'Nama target tabungan wajib diisi.' };
-      if (input.target_amount <= 0) {
-        return { ok: false, error: 'Nominal target harus lebih dari Rp 0.' };
-      }
-
-      if (!isSupabaseConfigured || !supabase) {
-        const snap = readLocalDb();
-        const nextAll = snap.goals.map((g) =>
-          g.id === id && g.room_code === activeRoomCode
-            ? { ...g, title, target_amount: input.target_amount }
-            : g
-        );
-        persistLocalAndBroadcast({ ...snap, goals: nextAll });
-        setGoals(sortGoals(nextAll.filter((g) => g.room_code === activeRoomCode)));
-        return { ok: true };
-      }
-
+    async (
+      id: string,
+      input: { title: string; target_amount: number }
+    ): Promise<MutationResult> => {
       setSyncStatus('syncing');
       setSyncError(null);
-      const { data, error } = await supabase
-        .from('savings_goals')
-        .update({ title, target_amount: input.target_amount })
-        .eq('id', id)
-        .eq('room_code', activeRoomCode)
-        .select()
-        .single();
-
-      if (error) {
+      try {
+        const res = await authedFetch(`/api/goals/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify(input),
+        });
+        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
+        if (res.status === 401) {
+          clearSessionMemory();
+          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+        }
+        if (!res.ok || !data?.ok) {
+          setSyncStatus('error');
+          return { ok: false, error: data?.error ?? 'Gagal memperbarui target tabungan.' };
+        }
+        await fetchRoomState(undefined, true);
+        return { ok: true };
+      } catch {
         setSyncStatus('error');
-        const msg = `Gagal memperbarui target tabungan: ${error.message}`;
-        setSyncError(msg);
-        return { ok: false, error: msg };
+        return { ok: false, error: 'Gagal menghubungi server saat memperbarui target.' };
       }
-
-      const updated = {
-        ...(data as SavingsGoal),
-        target_amount: Number((data as SavingsGoal).target_amount),
-      };
-      setGoals((prev) => prev.map((g) => (g.id === id ? updated : g)));
-      setSyncStatus('synced');
-      return { ok: true };
     },
-    [activeRoomCode, persistLocalAndBroadcast]
+    [authedFetch, clearSessionMemory, fetchRoomState]
   );
 
   const deleteSavingsGoal = useCallback(
-    async (id: string): Promise<MutationResult> => {
-      if (!activeRoomCode) return { ok: false, error: 'Tidak ada Room aktif.' };
-
-      if (!isSupabaseConfigured || !supabase) {
-        const snap = readLocalDb();
-        const nextGoals = snap.goals.filter(
-          (g) => !(g.id === id && g.room_code === activeRoomCode)
-        );
-        const nextContrib = snap.contributions.filter(
-          (c) => !(c.goal_id === id && c.room_code === activeRoomCode)
-        );
-        persistLocalAndBroadcast({ ...snap, goals: nextGoals, contributions: nextContrib });
-        setGoals(sortGoals(nextGoals.filter((g) => g.room_code === activeRoomCode)));
-        setContributions(
-          sortContributions(nextContrib.filter((c) => c.room_code === activeRoomCode))
-        );
-        return { ok: true };
-      }
-
+    async (id: string, confirmText = 'hapus'): Promise<MutationResult> => {
       setSyncStatus('syncing');
       setSyncError(null);
-      const { error } = await supabase
-        .from('savings_goals')
-        .delete()
-        .eq('id', id)
-        .eq('room_code', activeRoomCode);
-
-      if (error) {
+      try {
+        const res = await authedFetch(`/api/goals/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          body: JSON.stringify({ confirmText }),
+        });
+        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
+        if (res.status === 401) {
+          clearSessionMemory();
+          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+        }
+        if (!res.ok || !data?.ok) {
+          setSyncStatus('error');
+          return { ok: false, error: data?.error ?? 'Gagal menghapus target tabungan.' };
+        }
+        await fetchRoomState(undefined, true);
+        return { ok: true };
+      } catch {
         setSyncStatus('error');
-        const msg = `Gagal menghapus target tabungan: ${error.message}`;
-        setSyncError(msg);
-        return { ok: false, error: msg };
+        return { ok: false, error: 'Gagal menghubungi server saat menghapus target.' };
       }
-
-      setGoals((prev) => prev.filter((g) => g.id !== id));
-      setContributions((prev) => prev.filter((c) => c.goal_id !== id));
-      setSyncStatus('synced');
-      return { ok: true };
     },
-    [activeRoomCode, persistLocalAndBroadcast]
+    [authedFetch, clearSessionMemory, fetchRoomState]
   );
 
   const addContribution = useCallback(
@@ -1095,63 +716,36 @@ export function useDuoKasStore(activeRoomCode: string | null) {
       amount: number;
       note: string;
     }): Promise<MutationResult> => {
-      if (!activeRoomCode) return { ok: false, error: 'Tidak ada Room aktif.' };
-      if (input.amount <= 0) {
-        return { ok: false, error: 'Nominal setoran harus lebih dari Rp 0.' };
-      }
-
-      if (!isSupabaseConfigured || !supabase) {
-        const item: SavingsContribution = {
-          id: createUuid(),
-          room_code: activeRoomCode,
-          goal_id: input.goal_id,
-          user_id: input.user_id,
-          amount: input.amount,
-          note: input.note.trim(),
-          created_at: new Date().toISOString(),
-        };
-        const snap = readLocalDb();
-        const nextAll = [item, ...snap.contributions];
-        persistLocalAndBroadcast({ ...snap, contributions: nextAll });
-        setContributions(
-          sortContributions(nextAll.filter((c) => c.room_code === activeRoomCode))
-        );
-        return { ok: true };
-      }
-
       setSyncStatus('syncing');
       setSyncError(null);
-      const { data, error } = await supabase
-        .from('savings')
-        .insert({
-          room_code: activeRoomCode,
-          goal_id: input.goal_id,
-          user_id: input.user_id,
-          amount: input.amount,
-          note: input.note.trim(),
-        })
-        .select()
-        .single();
-
-      if (error) {
+      const idempotencyKey = createIdempotencyKey();
+      try {
+        const res = await authedFetch('/api/savings', {
+          method: 'POST',
+          headers: { 'Idempotency-Key': idempotencyKey },
+          body: JSON.stringify({
+            goal_id: input.goal_id,
+            amount: input.amount,
+            note: input.note,
+          }),
+        });
+        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
+        if (res.status === 401) {
+          clearSessionMemory();
+          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+        }
+        if (!res.ok || !data?.ok) {
+          setSyncStatus('error');
+          return { ok: false, error: data?.error ?? 'Gagal menyimpan setoran tabungan.' };
+        }
+        await fetchRoomState(undefined, true);
+        return { ok: true };
+      } catch {
         setSyncStatus('error');
-        const msg = `Gagal menyimpan setoran tabungan: ${error.message}. Data Anda tetap aman.`;
-        setSyncError(msg);
-        return { ok: false, error: msg };
+        return { ok: false, error: 'Gagal menghubungi server saat menyimpan setoran.' };
       }
-
-      const created = {
-        ...(data as SavingsContribution),
-        amount: Number((data as SavingsContribution).amount),
-      };
-      setContributions((prev) => {
-        if (prev.some((c) => c.id === created.id)) return prev;
-        return sortContributions([created, ...prev]);
-      });
-      setSyncStatus('synced');
-      return { ok: true };
     },
-    [activeRoomCode, persistLocalAndBroadcast]
+    [authedFetch, clearSessionMemory, fetchRoomState]
   );
 
   const updateContribution = useCallback(
@@ -1159,110 +753,84 @@ export function useDuoKasStore(activeRoomCode: string | null) {
       id: string,
       input: { user_id: UserId; amount: number; note: string }
     ): Promise<MutationResult> => {
-      if (!activeRoomCode) return { ok: false, error: 'Tidak ada Room aktif.' };
-      if (input.amount <= 0) {
-        return { ok: false, error: 'Nominal setoran harus lebih dari Rp 0.' };
-      }
-
-      if (!isSupabaseConfigured || !supabase) {
-        const snap = readLocalDb();
-        const nextAll = snap.contributions.map((c) =>
-          c.id === id && c.room_code === activeRoomCode
-            ? { ...c, user_id: input.user_id, amount: input.amount, note: input.note.trim() }
-            : c
-        );
-        persistLocalAndBroadcast({ ...snap, contributions: nextAll });
-        setContributions(
-          sortContributions(nextAll.filter((c) => c.room_code === activeRoomCode))
-        );
-        return { ok: true };
-      }
-
       setSyncStatus('syncing');
       setSyncError(null);
-      const { data, error } = await supabase
-        .from('savings')
-        .update({
-          user_id: input.user_id,
-          amount: input.amount,
-          note: input.note.trim(),
-        })
-        .eq('id', id)
-        .eq('room_code', activeRoomCode)
-        .select()
-        .single();
-
-      if (error) {
+      try {
+        const res = await authedFetch(`/api/savings/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            amount: input.amount,
+            note: input.note,
+          }),
+        });
+        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
+        if (res.status === 401) {
+          clearSessionMemory();
+          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+        }
+        if (!res.ok || !data?.ok) {
+          setSyncStatus('error');
+          return { ok: false, error: data?.error ?? 'Gagal memperbarui setoran.' };
+        }
+        await fetchRoomState(undefined, true);
+        return { ok: true };
+      } catch {
         setSyncStatus('error');
-        const msg = `Gagal memperbarui setoran: ${error.message}`;
-        setSyncError(msg);
-        return { ok: false, error: msg };
+        return { ok: false, error: 'Gagal menghubungi server saat memperbarui setoran.' };
       }
-
-      const updated = {
-        ...(data as SavingsContribution),
-        amount: Number((data as SavingsContribution).amount),
-      };
-      setContributions((prev) => prev.map((c) => (c.id === id ? updated : c)));
-      setSyncStatus('synced');
-      return { ok: true };
     },
-    [activeRoomCode, persistLocalAndBroadcast]
+    [authedFetch, clearSessionMemory, fetchRoomState]
   );
 
   const deleteContribution = useCallback(
-    async (id: string): Promise<MutationResult> => {
-      if (!activeRoomCode) return { ok: false, error: 'Tidak ada Room aktif.' };
-
-      if (!isSupabaseConfigured || !supabase) {
-        const snap = readLocalDb();
-        const nextAll = snap.contributions.filter(
-          (c) => !(c.id === id && c.room_code === activeRoomCode)
-        );
-        persistLocalAndBroadcast({ ...snap, contributions: nextAll });
-        setContributions(
-          sortContributions(nextAll.filter((c) => c.room_code === activeRoomCode))
-        );
-        return { ok: true };
-      }
-
+    async (id: string, confirmText = 'hapus'): Promise<MutationResult> => {
       setSyncStatus('syncing');
       setSyncError(null);
-      const { error } = await supabase
-        .from('savings')
-        .delete()
-        .eq('id', id)
-        .eq('room_code', activeRoomCode);
-
-      if (error) {
+      try {
+        const res = await authedFetch(`/api/savings/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          body: JSON.stringify({ confirmText }),
+        });
+        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
+        if (res.status === 401) {
+          clearSessionMemory();
+          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+        }
+        if (!res.ok || !data?.ok) {
+          setSyncStatus('error');
+          return { ok: false, error: data?.error ?? 'Gagal menghapus setoran.' };
+        }
+        await fetchRoomState(undefined, true);
+        return { ok: true };
+      } catch {
         setSyncStatus('error');
-        const msg = `Gagal menghapus setoran: ${error.message}`;
-        setSyncError(msg);
-        return { ok: false, error: msg };
+        return { ok: false, error: 'Gagal menghubungi server saat menghapus setoran.' };
       }
-
-      setContributions((prev) => prev.filter((c) => c.id !== id));
-      setSyncStatus('synced');
-      return { ok: true };
     },
-    [activeRoomCode, persistLocalAndBroadcast]
+    [authedFetch, clearSessionMemory, fetchRoomState]
   );
 
   return {
     loading,
+    isAuthenticated: Boolean(sessionToken && activeRoom),
+    storageMode,
     syncStatus,
     syncError,
     clearSyncError: () => setSyncError(null),
-    refreshSync: fetchRoomFromSupabase,
+    refreshSync: () => fetchRoomState(undefined, false),
     activeRoom,
+    memberRole,
     profiles,
     transactions,
     goals,
     contributions,
+    summary,
     createRoom,
     joinRoom,
-    setSharedPin,
-    verifySharedPin,
+    activateSession,
+    selectMemberRole,
+    logout,
+    updatePin,
     updateUserProfile,
     updateRoomName,
     addTransaction,

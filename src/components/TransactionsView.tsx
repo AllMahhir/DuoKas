@@ -23,7 +23,7 @@ interface TransactionsViewProps {
   transactions: Transaction[];
   onOpenNew: () => void;
   onEdit: (tx: Transaction) => void;
-  onDelete: (id: string) => Promise<MutationResult>;
+  onDelete: (id: string, confirmText: string) => Promise<MutationResult>;
 }
 
 export const TransactionsView: React.FC<TransactionsViewProps> = ({
@@ -333,9 +333,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         }
         warningText="Transaksi ini akan dihapus permanen dari database Room ini dan sisa saldo serta rekap bulanan akan dihitung ulang."
         onCancel={() => setConfirmDeleteTx(null)}
-        onConfirm={async () => {
+        onConfirm={async (confirmText) => {
           if (!confirmDeleteTx) return { ok: false, error: 'Transaksi tidak ditemukan.' };
-          return onDelete(confirmDeleteTx.id);
+          return onDelete(confirmDeleteTx.id, confirmText);
         }}
       />
     </div>

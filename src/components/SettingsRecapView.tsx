@@ -14,7 +14,6 @@ import {
   Sun,
   Users,
 } from 'lucide-react';
-import { isSupabaseConfigured } from '../lib/supabaseClient';
 import {
   GRADIENT_THEMES,
   GradientTheme,
@@ -41,6 +40,7 @@ interface SettingsRecapViewProps {
   onSelectTheme: (id: ThemeId) => void;
   isDark: boolean;
   onToggleDark: () => void;
+  storageMode: 'supabase' | 'local';
   roomCode: string;
   roomName: string;
   onUpdateRoomName: (name: string) => Promise<MutationResult>;
@@ -48,7 +48,7 @@ interface SettingsRecapViewProps {
   activeUser: UserId;
   profiles: UserProfile[];
   onUpdateProfileName: (uid: UserId, name: string) => Promise<MutationResult>;
-  onUpdatePin: (newPin: string) => Promise<MutationResult>;
+  onUpdatePin: (currentPin: string, newPin: string) => Promise<MutationResult>;
   transactions: Transaction[];
   goals: SavingsGoal[];
   contributions: SavingsContribution[];
@@ -60,6 +60,7 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
   onSelectTheme,
   isDark,
   onToggleDark,
+  storageMode,
   roomCode,
   roomName,
   onUpdateRoomName,
@@ -91,6 +92,7 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
   const [profileError, setProfileError] = useState<string | null>(null);
   const [savingNames, setSavingNames] = useState(false);
 
+  const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [pinNotice, setPinNotice] = useState<string | null>(null);
@@ -202,6 +204,10 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
     e.preventDefault();
     setPinNotice(null);
     setPinError(null);
+    if (!/^\d{4,6}$/.test(currentPin)) {
+      setPinError('Masukkan PIN Room saat ini (4 hingga 6 digit angka).');
+      return;
+    }
     if (!/^\d{4,6}$/.test(newPin)) {
       setPinError('PIN baru harus 4 hingga 6 digit angka.');
       return;
@@ -211,15 +217,16 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
       return;
     }
     setSavingPin(true);
-    const res = await onUpdatePin(newPin);
+    const res = await onUpdatePin(currentPin, newPin);
     setSavingPin(false);
     if (!res.ok) {
       setPinError(res.error ?? 'Gagal mengubah PIN.');
       return;
     }
+    setCurrentPin('');
     setNewPin('');
     setConfirmPin('');
-    setPinNotice('PIN akses bersama berhasil diperbarui.');
+    setPinNotice('PIN akses bersama berhasil diperbarui dengan enkripsi Argon2id.');
   };
 
   const handleDownloadPdf = () => {
@@ -718,6 +725,21 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
           </p>
 
           <form onSubmit={handleSavePin} className="space-y-3">
+            <div>
+              <label className="block text-xs text-[var(--dk-text-muted)] mb-1">
+                PIN Room Saat Ini
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                value={currentPin}
+                onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, ''))}
+                placeholder="••••"
+                className="w-full h-11 px-3.5 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-sm font-mono-num tracking-widest focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+              />
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs text-[var(--dk-text-muted)] mb-1">
@@ -779,14 +801,14 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
               <h2 className="text-base font-bold">Integrasi Database Supabase</h2>
             </div>
             <span className="text-xs font-semibold text-[var(--dk-text-subtle)]">
-              {isSupabaseConfigured ? 'Terhubung' : 'Mode Lokal'}
+              {storageMode === 'supabase' ? 'Terhubung (Server-Side)' : 'Mode Lokal Server'}
             </span>
           </div>
 
           <p className="text-xs text-[var(--dk-text-subtle)] leading-relaxed">
-            {isSupabaseConfigured
-              ? 'Supabase Realtime aktif dengan isolasi room_code pada 4 tabel multi-room (rooms, transactions, savings_goals, savings).'
-              : 'Atur variabel environment VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY di Secrets agar sinkronisasi real-time lintas perangkat aktif.'}
+            {storageMode === 'supabase'
+              ? 'Backend terhubung ke Supabase dengan RLS terkunci ketat (tolak akses publik) pada seluruh tabel (rooms, transactions, savings_goals, savings, room_sessions, pin_rate_limits) dan fungsi transaksi atomik.'
+              : 'Atur variabel environment server-side SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY di Secrets (jangan pakai awalan VITE_) serta jalankan skema SQL agar sinkronisasi Supabase aktif.'}
           </p>
 
           <div className="flex flex-wrap items-center gap-2.5">

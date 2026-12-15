@@ -12,6 +12,7 @@ import {
 import {
   GradientTheme,
   NavSection,
+  RoomSummary,
   SavingsContribution,
   SavingsGoal,
   Transaction,
@@ -32,6 +33,7 @@ interface DashboardViewProps {
   transactions: Transaction[];
   goals: SavingsGoal[];
   contributions: SavingsContribution[];
+  summary?: RoomSummary | null;
   onOpenNewTransaction: () => void;
   onNavigate: (section: NavSection) => void;
 }
@@ -43,18 +45,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   transactions,
   goals,
   contributions,
+  summary,
   onOpenNewTransaction,
   onNavigate,
 }) => {
   const now = new Date();
-  const currentMonth = now.getMonth();
-  const currentYear = now.getFullYear();
+  const currentMonth = summary?.current_month ?? now.getMonth();
+  const currentYear = summary?.current_year ?? now.getFullYear();
 
   const user1 = profiles.find((p) => p.id === 'user_1')?.display_name ?? 'Pengguna 1';
   const user2 = profiles.find((p) => p.id === 'user_2')?.display_name ?? 'Pengguna 2';
 
-  const totalSharedSavings = contributions.reduce((acc, c) => acc + c.amount, 0);
-  const totalSavingsTarget = goals.reduce((acc, g) => acc + g.target_amount, 0);
+  const totalSharedSavings =
+    summary?.total_shared_savings ??
+    contributions.reduce((acc, c) => acc + c.amount, 0);
+  const totalSavingsTarget =
+    summary?.total_savings_target ??
+    goals.reduce((acc, g) => acc + g.target_amount, 0);
 
   const monthTransactions = transactions.filter((t) => {
     const key = getMonthYearKey(t.transaction_date);
@@ -67,6 +74,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   });
 
   const getUserMonthlyStats = (uid: UserId) => {
+    if (summary?.monthly?.[uid]) {
+      return summary.monthly[uid];
+    }
     const userTx = monthTransactions.filter((t) => t.user_id === uid);
     const income = userTx
       .filter((t) => t.type === 'income')

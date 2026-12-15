@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { AlertCircle, ArrowLeft, Check, Lock, UserCheck } from 'lucide-react';
-import { GradientTheme, UserId, UserProfile } from '../types';
+import { GradientTheme, MutationResult, UserId, UserProfile } from '../types';
 import { DuoKasLogo } from './DuoKasLogo';
 
 interface RoleSelectGateProps {
@@ -9,7 +9,7 @@ interface RoleSelectGateProps {
   roomCode?: string;
   roomName?: string;
   profiles: UserProfile[];
-  onLockUser: (userId: UserId) => void;
+  onLockUser: (userId: UserId) => Promise<MutationResult>;
   onLeaveRoom?: () => void;
 }
 
@@ -23,6 +23,8 @@ export const RoleSelectGate: React.FC<RoleSelectGateProps> = ({
 }) => {
   const [selected, setSelected] = useState<UserId | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const user1Name = profiles.find((p) => p.id === 'user_1')?.display_name ?? 'Pengguna 1';
   const user2Name = profiles.find((p) => p.id === 'user_2')?.display_name ?? 'Pengguna 2';
@@ -131,11 +133,23 @@ export const RoleSelectGate: React.FC<RoleSelectGateProps> = ({
           </p>
         </div>
 
+        {error && (
+          <div
+            role="alert"
+            className="mt-4 px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-medium"
+          >
+            {error}
+          </div>
+        )}
+
         {!confirming ? (
           <button
             type="button"
-            disabled={!selected}
-            onClick={() => setConfirming(true)}
+            disabled={!selected || busy}
+            onClick={() => {
+              setError(null);
+              setConfirming(true);
+            }}
             className="dk-tactile mt-5 w-full h-12 rounded-2xl text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer shadow-sm"
             style={{ background: theme.gradient }}
           >
@@ -145,11 +159,12 @@ export const RoleSelectGate: React.FC<RoleSelectGateProps> = ({
         ) : (
           <div className="mt-5 space-y-2.5">
             <p className="text-xs font-semibold text-center text-[var(--dk-text)]">
-              Yakin mengunci perangkat ini sebagai <strong>{selectedName}</strong> selamanya?
+              Yakin mengunci sesi ini sebagai <strong>{selectedName}</strong>?
             </p>
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
+                disabled={busy}
                 onClick={() => setConfirming(false)}
                 className="dk-tactile h-11 rounded-xl border border-[var(--dk-border)] text-xs font-semibold cursor-pointer"
               >
@@ -157,11 +172,21 @@ export const RoleSelectGate: React.FC<RoleSelectGateProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => selected && onLockUser(selected)}
-                className="dk-tactile h-11 rounded-xl text-white text-xs font-semibold cursor-pointer shadow-sm"
+                disabled={busy}
+                onClick={async () => {
+                  if (!selected) return;
+                  setBusy(true);
+                  setError(null);
+                  const res = await onLockUser(selected);
+                  setBusy(false);
+                  if (!res.ok) {
+                    setError(res.error ?? 'Gagal mengunci identitas pengguna.');
+                  }
+                }}
+                className="dk-tactile h-11 rounded-xl text-white text-xs font-semibold cursor-pointer shadow-sm disabled:opacity-50"
                 style={{ background: theme.gradient }}
               >
-                Ya, Kunci Permanen
+                {busy ? 'Menyimpan...' : 'Ya, Kunci Identitas'}
               </button>
             </div>
           </div>

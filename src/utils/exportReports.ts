@@ -209,11 +209,12 @@ export function exportTransactionsCsv(
   const user2Name = profiles.find((p) => p.id === 'user_2')?.display_name ?? 'Pengguna 2';
 
   const escapeCsv = (val: string) => {
-    const str = String(val ?? '');
-    if (/[",\n]/.test(str)) {
-      return `"${str.replace(/"/g, '""')}"`;
+    const raw = String(val ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+    const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    if (/[",\n\r]/.test(neutralized)) {
+      return `"${neutralized.replace(/"/g, '""')}"`;
     }
-    return str;
+    return neutralized;
   };
 
   const header = ['Tanggal', 'Pengguna', 'Jenis', 'Kategori', 'Nominal', 'Catatan'];

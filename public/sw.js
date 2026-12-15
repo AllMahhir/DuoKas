@@ -38,8 +38,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept external API / Supabase Realtime / auth requests
-  if (url.origin !== self.location.origin) {
+  // Never intercept external API or backend /api/* requests & SSE streams
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
     return;
   }
 

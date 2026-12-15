@@ -84,10 +84,33 @@ export interface RoomConfig {
   room_name: string;
   user_1_name: string;
   user_2_name: string;
-  pin_hash: string;
+  has_pin: boolean;
   savings_target: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface UserBalanceSummary {
+  income: number;
+  expense: number;
+  saved: number;
+  balance: number;
+}
+
+export interface RoomSummary {
+  current_month: number;
+  current_year: number;
+  total_shared_savings: number;
+  total_savings_target: number;
+  monthly: {
+    user_1: UserBalanceSummary;
+    user_2: UserBalanceSummary;
+  };
+  all_time: {
+    user_1: UserBalanceSummary;
+    user_2: UserBalanceSummary;
+  };
+  goal_totals: Record<string, number>;
 }
 
 export interface UserProfile {

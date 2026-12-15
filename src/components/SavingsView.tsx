@@ -42,7 +42,7 @@ interface SavingsViewProps {
     id: string,
     input: { title: string; target_amount: number }
   ) => Promise<MutationResult>;
-  onDeleteGoal: (id: string) => Promise<MutationResult>;
+  onDeleteGoal: (id: string, confirmText: string) => Promise<MutationResult>;
   onAddContribution: (input: {
     goal_id: string;
     user_id: UserId;
@@ -53,7 +53,7 @@ interface SavingsViewProps {
     id: string,
     input: { user_id: UserId; amount: number; note: string }
   ) => Promise<MutationResult>;
-  onDeleteContribution: (id: string) => Promise<MutationResult>;
+  onDeleteContribution: (id: string, confirmText: string) => Promise<MutationResult>;
 }
 
 const PARTICLE_VECTORS = [
@@ -810,9 +810,9 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
         amountLabel={deleteGoalTarget ? formatRupiah(deleteGoalTarget.target_amount) : undefined}
         warningText="Target ini beserta seluruh riwayat setorannya di Room aktif akan dihapus permanen."
         onCancel={() => setDeleteGoalTarget(null)}
-        onConfirm={async () => {
+        onConfirm={async (confirmText) => {
           if (!deleteGoalTarget) return { ok: false, error: 'Target tidak ditemukan.' };
-          return onDeleteGoal(deleteGoalTarget.id);
+          return onDeleteGoal(deleteGoalTarget.id, confirmText);
         }}
       />
 
@@ -833,9 +833,9 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
         }
         warningText="Setoran ini akan dihapus permanen, lalu sisa saldo dan progres target tabungan akan dihitung ulang otomatis."
         onCancel={() => setDeleteContribTarget(null)}
-        onConfirm={async () => {
+        onConfirm={async (confirmText) => {
           if (!deleteContribTarget) return { ok: false, error: 'Setoran tidak ditemukan.' };
-          return onDeleteContribution(deleteContribTarget.id);
+          return onDeleteContribution(deleteContribTarget.id, confirmText);
         }}
       />
     </div>

@@ -10,7 +10,7 @@ interface DeleteConfirmModalProps {
   amountLabel?: string;
   warningText: string;
   onCancel: () => void;
-  onConfirm: () => Promise<MutationResult>;
+  onConfirm: (confirmText: string) => Promise<MutationResult>;
 }
 
 export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
@@ -51,7 +51,7 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
 
     setBusy(true);
     setError(null);
-    const res = await onConfirm();
+    const res = await onConfirm(typedText.trim().toLowerCase());
     setBusy(false);
 
     if (!res.ok) {

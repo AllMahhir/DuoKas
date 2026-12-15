@@ -10,7 +10,8 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
-import { CreateRoomResult, GradientTheme, RoomConfig } from '../types';
+import { CreateRoomWithSessionResult, RoomSessionTicket } from '../hooks/useDuoKasStore';
+import { GradientTheme, RoomConfig } from '../types';
 import { formatNumberInput, normalizeRoomCode, parseNumberInput } from '../utils/format';
 import { SUPABASE_SCHEMA_SQL } from '../utils/schemaSql';
 import { DuoKasLogo } from './DuoKasLogo';
@@ -24,9 +25,9 @@ interface RoomLobbyProps {
     pin: string;
     initial_goal_title?: string;
     initial_goal_target?: number;
-  }) => Promise<CreateRoomResult>;
-  onJoinRoom: (input: { room_code: string; pin: string }) => Promise<CreateRoomResult>;
-  onEnterRoom: (room: RoomConfig) => void;
+  }) => Promise<CreateRoomWithSessionResult>;
+  onJoinRoom: (input: { room_code: string; pin: string }) => Promise<CreateRoomWithSessionResult>;
+  onEnterRoom: (ticket: RoomSessionTicket) => Promise<void> | void;
 }
 
 export const RoomLobby: React.FC<RoomLobbyProps> = ({
@@ -47,7 +48,7 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
   const [goalTargetInput, setGoalTargetInput] = useState('');
 
   // Created room confirmation state (shows generated code + Copy before entering)
-  const [createdRoom, setCreatedRoom] = useState<RoomConfig | null>(null);
+  const [createdSession, setCreatedSession] = useState<RoomSessionTicket | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
   // Join form state
@@ -59,6 +60,8 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [copiedSql, setCopiedSql] = useState(false);
 
+  const createdRoom: RoomConfig | null = createdSession?.room ?? null;
+
   const hasSchemaError = Boolean(
     error &&
       (error.toLowerCase().includes('permission') ||
@@ -67,6 +70,7 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
         error.toLowerCase().includes('column') ||
         error.toLowerCase().includes('schema cache') ||
         error.toLowerCase().includes('could not find') ||
+        error.toLowerCase().includes('skema database') ||
         error.toLowerCase().includes('pgrst'))
   );
 
@@ -100,12 +104,12 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
     });
     setBusy(false);
 
-    if (!res.ok || !res.room) {
+    if (!res.ok || !res.room || !res.sessionToken) {
       setError(res.error ?? 'Gagal membuat Room baru.');
       return;
     }
 
-    setCreatedRoom(res.room);
+    setCreatedSession({ room: res.room, sessionToken: res.sessionToken });
   };
 
   const handleJoinSubmit = async (e: React.FormEvent) => {
@@ -129,12 +133,12 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
     });
     setBusy(false);
 
-    if (!res.ok || !res.room) {
+    if (!res.ok || !res.room || !res.sessionToken) {
       setError(res.error ?? 'Gagal masuk ke Room.');
       return;
     }
 
-    onEnterRoom(res.room);
+    await onEnterRoom({ room: res.room, sessionToken: res.sessionToken });
   };
 
   const handleCopyRoomCode = async (code: string) => {
@@ -215,7 +219,7 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
 
           <button
             type="button"
-            onClick={() => onEnterRoom(createdRoom)}
+            onClick={() => createdSession && onEnterRoom(createdSession)}
             className="dk-tactile mt-3 w-full h-12 rounded-2xl text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
             style={{ background: theme.gradient }}
           >
