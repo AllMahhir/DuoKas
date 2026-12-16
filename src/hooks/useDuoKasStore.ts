@@ -31,6 +31,9 @@ import {
 import {
   CreateRoomResult,
   MutationResult,
+  PersonalSavingAccount,
+  PersonalSavingEntry,
+  PersonalSavingEntryType,
   RoomConfig,
   RoomSummary,
   SavedRoomLink,
@@ -160,6 +163,8 @@ export function useDuoKasStore() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [goals, setGoals] = useState<SavingsGoal[]>([]);
   const [contributions, setContributions] = useState<SavingsContribution[]>([]);
+  const [personalSavings, setPersonalSavings] = useState<PersonalSavingAccount[]>([]);
+  const [personalSavingEntries, setPersonalSavingEntries] = useState<PersonalSavingEntry[]>([]);
   const [savedRooms, setSavedRooms] = useState<SavedRoomLink[]>([]);
 
   // Client-side rate-limit tracker for PIN verification attempts
@@ -193,6 +198,8 @@ export function useDuoKasStore() {
     setTransactions([]);
     setGoals([]);
     setContributions([]);
+    setPersonalSavings([]);
+    setPersonalSavingEntries([]);
     setSyncError(null);
   }, []);
 
@@ -272,6 +279,8 @@ export function useDuoKasStore() {
     const txCollectionPath = `rooms/${activeRoomCode}/transactions`;
     const goalsCollectionPath = `rooms/${activeRoomCode}/savings_goals`;
     const savingsCollectionPath = `rooms/${activeRoomCode}/savings`;
+    const personalAccountsPath = `rooms/${activeRoomCode}/personal_savings`;
+    const personalEntriesPath = `rooms/${activeRoomCode}/personal_savings_entries`;
 
     let readyFlags = {
       room: false,
@@ -279,6 +288,8 @@ export function useDuoKasStore() {
       tx: false,
       goals: false,
       savings: false,
+      personalAccounts: false,
+      personalEntries: false,
     };
 
     const markSyncedIfAllReady = () => {
@@ -287,7 +298,9 @@ export function useDuoKasStore() {
         readyFlags.member &&
         readyFlags.tx &&
         readyFlags.goals &&
-        readyFlags.savings
+        readyFlags.savings &&
+        readyFlags.personalAccounts &&
+        readyFlags.personalEntries
       ) {
         setSyncStatus('synced');
         setSyncError(null);
@@ -442,6 +455,74 @@ export function useDuoKasStore() {
       }
     );
 
+    const personalAccountsQuery = query(
+      collection(db, 'rooms', activeRoomCode, 'personal_savings'),
+      where('room_code', '==', activeRoomCode),
+      limit(100)
+    );
+    const unsubPersonalAccounts = onSnapshot(
+      personalAccountsQuery,
+      (snap) => {
+        const list: PersonalSavingAccount[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: String(data.id || d.id),
+              room_code: String(data.room_code),
+              title: String(data.title),
+              target_amount: Number(data.target_amount || 0),
+              user_id: data.user_id as UserId,
+              ownerUid: String(data.ownerUid || ''),
+              created_at: timestampToIso(data.createdAt),
+            };
+          })
+          .sort((a, b) => a.created_at.localeCompare(b.created_at));
+        setPersonalSavings(list);
+        readyFlags.personalAccounts = true;
+        markSyncedIfAllReady();
+      },
+      (err) => {
+        setSyncStatus('error');
+        triggerFatalFirestoreError(err, OperationType.LIST, personalAccountsPath);
+      }
+    );
+
+    const personalEntriesQuery = query(
+      collection(db, 'rooms', activeRoomCode, 'personal_savings_entries'),
+      where('room_code', '==', activeRoomCode),
+      limit(300)
+    );
+    const unsubPersonalEntries = onSnapshot(
+      personalEntriesQuery,
+      (snap) => {
+        const list: PersonalSavingEntry[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: String(data.id || d.id),
+              room_code: String(data.room_code),
+              account_id: String(data.account_id),
+              user_id: data.user_id as UserId,
+              authorUid: String(data.authorUid || ''),
+              entry_type: (data.entry_type === 'withdraw'
+                ? 'withdraw'
+                : 'deposit') as PersonalSavingEntryType,
+              amount: Number(data.amount),
+              note: String(data.note ?? ''),
+              created_at: timestampToIso(data.createdAt),
+            };
+          })
+          .sort((a, b) => b.created_at.localeCompare(a.created_at));
+        setPersonalSavingEntries(list);
+        readyFlags.personalEntries = true;
+        markSyncedIfAllReady();
+      },
+      (err) => {
+        setSyncStatus('error');
+        triggerFatalFirestoreError(err, OperationType.LIST, personalEntriesPath);
+      }
+    );
+
     const handleOnline = () => {
       setSyncStatus('synced');
       setSyncError(null);
@@ -460,6 +541,8 @@ export function useDuoKasStore() {
       unsubTx();
       unsubGoals();
       unsubSavings();
+      unsubPersonalAccounts();
+      unsubPersonalEntries();
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
@@ -474,8 +557,14 @@ export function useDuoKasStore() {
 
   const summary = useMemo<RoomSummary | null>(() => {
     if (!activeRoom) return null;
-    return computeRoomSummary(transactions, goals, contributions);
-  }, [activeRoom, transactions, goals, contributions]);
+    return computeRoomSummary(
+      transactions,
+      goals,
+      contributions,
+      new Date(),
+      personalSavingEntries
+    );
+  }, [activeRoom, transactions, goals, contributions, personalSavingEntries]);
 
   const profiles = useMemo<UserProfile[]>(() => {
     const updated = activeRoom?.updated_at ?? new Date().toISOString();
@@ -1425,6 +1514,347 @@ export function useDuoKasStore() {
     [memberRole, triggerFatalFirestoreError]
   );
 
+  const addPersonalSavingAccount = useCallback(
+    async (input: { title: string; target_amount?: number }): Promise<MutationResult> => {
+      const uid = auth.currentUser?.uid;
+      const roomCode = activeRoomCodeRef.current;
+      if (!uid || !roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      const title = input.title.trim().slice(0, 80);
+      if (!title) {
+        return { ok: false, error: 'Nama tabungan pribadi wajib diisi.' };
+      }
+      const rawTarget = input.target_amount ?? 0;
+      const targetAmount =
+        Number.isFinite(rawTarget) && rawTarget > 0
+          ? Math.min(MAX_AMOUNT, Math.trunc(rawTarget))
+          : 0;
+
+      const accountId = createEntityId('psav');
+      const accountPath = `rooms/${roomCode}/personal_savings/${accountId}`;
+      setSyncStatus('syncing');
+      try {
+        await setDoc(doc(db, 'rooms', roomCode, 'personal_savings', accountId), {
+          id: accountId,
+          room_code: roomCode,
+          title,
+          target_amount: targetAmount,
+          user_id: memberRole,
+          ownerUid: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        setSyncStatus('synced');
+        return { ok: true };
+      } catch (err) {
+        setSyncStatus('error');
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.CREATE, accountPath);
+        }
+        return { ok: false, error: 'Gagal membuat tabungan pribadi.' };
+      }
+    },
+    [memberRole, triggerFatalFirestoreError]
+  );
+
+  const updatePersonalSavingAccount = useCallback(
+    async (
+      id: string,
+      input: { title: string; target_amount?: number }
+    ): Promise<MutationResult> => {
+      const uid = auth.currentUser?.uid;
+      const roomCode = activeRoomCodeRef.current;
+      if (!uid || !roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      const existingAccount = personalSavings.find((a) => a.id === id);
+      if (existingAccount && existingAccount.ownerUid !== uid) {
+        return {
+          ok: false,
+          error: 'Anda tidak dapat mengubah tabungan pribadi milik rekan.',
+        };
+      }
+      const title = input.title.trim().slice(0, 80);
+      if (!title) {
+        return { ok: false, error: 'Nama tabungan pribadi wajib diisi.' };
+      }
+      const rawTarget = input.target_amount ?? 0;
+      const targetAmount =
+        Number.isFinite(rawTarget) && rawTarget > 0
+          ? Math.min(MAX_AMOUNT, Math.trunc(rawTarget))
+          : 0;
+
+      const accountPath = `rooms/${roomCode}/personal_savings/${id}`;
+      setSyncStatus('syncing');
+      try {
+        await updateDoc(doc(db, 'rooms', roomCode, 'personal_savings', id), {
+          title,
+          target_amount: targetAmount,
+          updatedAt: serverTimestamp(),
+        });
+        setSyncStatus('synced');
+        return { ok: true };
+      } catch (err) {
+        setSyncStatus('error');
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.UPDATE, accountPath);
+          return {
+            ok: false,
+            error: 'Anda tidak dapat mengubah tabungan pribadi milik rekan.',
+          };
+        }
+        return { ok: false, error: 'Gagal memperbarui tabungan pribadi.' };
+      }
+    },
+    [memberRole, personalSavings, triggerFatalFirestoreError]
+  );
+
+  const deletePersonalSavingAccount = useCallback(
+    async (id: string, confirmText = ''): Promise<MutationResult> => {
+      if (confirmText.trim().toLowerCase() !== 'hapus') {
+        return { ok: false, error: 'Ketik kata "hapus" untuk mengonfirmasi.' };
+      }
+      const uid = auth.currentUser?.uid;
+      const roomCode = activeRoomCodeRef.current;
+      if (!uid || !roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      const existingAccount = personalSavings.find((a) => a.id === id);
+      if (existingAccount && existingAccount.ownerUid !== uid) {
+        return {
+          ok: false,
+          error: 'Anda tidak dapat menghapus tabungan pribadi milik rekan.',
+        };
+      }
+
+      const accountPath = `rooms/${roomCode}/personal_savings/${id}`;
+      setSyncStatus('syncing');
+      try {
+        const entriesSnap = await getDocs(
+          query(
+            collection(db, 'rooms', roomCode, 'personal_savings_entries'),
+            where('room_code', '==', roomCode),
+            limit(300)
+          )
+        );
+        const batch = writeBatch(db);
+        batch.delete(doc(db, 'rooms', roomCode, 'personal_savings', id));
+        for (const eDoc of entriesSnap.docs) {
+          if (eDoc.data().account_id === id) {
+            batch.delete(eDoc.ref);
+          }
+        }
+        await batch.commit();
+        setSyncStatus('synced');
+        return { ok: true };
+      } catch (err) {
+        setSyncStatus('error');
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.DELETE, accountPath);
+          return {
+            ok: false,
+            error: 'Anda tidak dapat menghapus tabungan pribadi milik rekan.',
+          };
+        }
+        return { ok: false, error: 'Gagal menghapus tabungan pribadi.' };
+      }
+    },
+    [memberRole, personalSavings, triggerFatalFirestoreError]
+  );
+
+  const addPersonalSavingEntry = useCallback(
+    async (input: {
+      account_id: string;
+      entry_type: PersonalSavingEntryType;
+      amount: number;
+      note: string;
+    }): Promise<MutationResult> => {
+      const uid = auth.currentUser?.uid;
+      const roomCode = activeRoomCodeRef.current;
+      if (!uid || !roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      const account = personalSavings.find((a) => a.id === input.account_id);
+      if (!account) {
+        return { ok: false, error: 'Tabungan pribadi tidak ditemukan.' };
+      }
+      if (account.ownerUid !== uid) {
+        return {
+          ok: false,
+          error: 'Hanya pemilik tabungan yang dapat menambah atau mengurangi saldo.',
+        };
+      }
+
+      const amount = Math.trunc(input.amount);
+      if (!Number.isFinite(amount) || amount < 1 || amount > MAX_AMOUNT) {
+        return { ok: false, error: 'Nominal tidak valid.' };
+      }
+
+      const currentBalance = personalSavingEntries
+        .filter((e) => e.account_id === input.account_id)
+        .reduce((acc, e) => acc + (e.entry_type === 'withdraw' ? -e.amount : e.amount), 0);
+
+      if (input.entry_type === 'withdraw' && amount > currentBalance) {
+        return {
+          ok: false,
+          error: 'Nominal pengurangan tidak boleh melebihi saldo tabungan pribadi saat ini.',
+        };
+      }
+
+      const entryId = createEntityId('pse');
+      const entryPath = `rooms/${roomCode}/personal_savings_entries/${entryId}`;
+      setSyncStatus('syncing');
+      try {
+        await setDoc(doc(db, 'rooms', roomCode, 'personal_savings_entries', entryId), {
+          id: entryId,
+          room_code: roomCode,
+          account_id: input.account_id,
+          user_id: memberRole,
+          authorUid: uid,
+          entry_type: input.entry_type,
+          amount,
+          note: input.note.trim().slice(0, 200),
+          idempotency_key: createIdempotencyKey().slice(0, 100),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        setSyncStatus('synced');
+        return { ok: true };
+      } catch (err) {
+        setSyncStatus('error');
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.CREATE, entryPath);
+          return {
+            ok: false,
+            error: 'Hanya pemilik tabungan yang dapat menambah atau mengurangi saldo.',
+          };
+        }
+        return { ok: false, error: 'Gagal menyimpan mutasi tabungan pribadi.' };
+      }
+    },
+    [memberRole, personalSavings, personalSavingEntries, triggerFatalFirestoreError]
+  );
+
+  const updatePersonalSavingEntry = useCallback(
+    async (
+      id: string,
+      input: {
+        entry_type: PersonalSavingEntryType;
+        amount: number;
+        note: string;
+      }
+    ): Promise<MutationResult> => {
+      const uid = auth.currentUser?.uid;
+      const roomCode = activeRoomCodeRef.current;
+      if (!uid || !roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      const existingEntry = personalSavingEntries.find((e) => e.id === id);
+      if (!existingEntry) {
+        return { ok: false, error: 'Riwayat tabungan pribadi tidak ditemukan.' };
+      }
+      const account = personalSavings.find((a) => a.id === existingEntry.account_id);
+      if (existingEntry.authorUid !== uid || (account && account.ownerUid !== uid)) {
+        return {
+          ok: false,
+          error: 'Hanya pemilik tabungan yang dapat mengubah riwayat saldo ini.',
+        };
+      }
+
+      const amount = Math.trunc(input.amount);
+      if (!Number.isFinite(amount) || amount < 1 || amount > MAX_AMOUNT) {
+        return { ok: false, error: 'Nominal tidak valid.' };
+      }
+
+      const otherBalance = personalSavingEntries
+        .filter((e) => e.account_id === existingEntry.account_id && e.id !== id)
+        .reduce((acc, e) => acc + (e.entry_type === 'withdraw' ? -e.amount : e.amount), 0);
+      const nextDelta = input.entry_type === 'withdraw' ? -amount : amount;
+      if (otherBalance + nextDelta < 0) {
+        return {
+          ok: false,
+          error: 'Perubahan ini akan membuat saldo tabungan pribadi menjadi minus.',
+        };
+      }
+
+      const entryPath = `rooms/${roomCode}/personal_savings_entries/${id}`;
+      setSyncStatus('syncing');
+      try {
+        await updateDoc(doc(db, 'rooms', roomCode, 'personal_savings_entries', id), {
+          entry_type: input.entry_type,
+          amount,
+          note: input.note.trim().slice(0, 200),
+          updatedAt: serverTimestamp(),
+        });
+        setSyncStatus('synced');
+        return { ok: true };
+      } catch (err) {
+        setSyncStatus('error');
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.UPDATE, entryPath);
+          return {
+            ok: false,
+            error: 'Hanya pemilik tabungan yang dapat mengubah riwayat saldo ini.',
+          };
+        }
+        return { ok: false, error: 'Gagal memperbarui riwayat tabungan pribadi.' };
+      }
+    },
+    [memberRole, personalSavings, personalSavingEntries, triggerFatalFirestoreError]
+  );
+
+  const deletePersonalSavingEntry = useCallback(
+    async (id: string, confirmText = ''): Promise<MutationResult> => {
+      if (confirmText.trim().toLowerCase() !== 'hapus') {
+        return { ok: false, error: 'Ketik kata "hapus" untuk mengonfirmasi.' };
+      }
+      const uid = auth.currentUser?.uid;
+      const roomCode = activeRoomCodeRef.current;
+      if (!uid || !roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      const existingEntry = personalSavingEntries.find((e) => e.id === id);
+      if (existingEntry) {
+        const account = personalSavings.find((a) => a.id === existingEntry.account_id);
+        if (existingEntry.authorUid !== uid || (account && account.ownerUid !== uid)) {
+          return {
+            ok: false,
+            error: 'Hanya pemilik tabungan yang dapat menghapus riwayat saldo ini.',
+          };
+        }
+        const remainingBalance = personalSavingEntries
+          .filter((e) => e.account_id === existingEntry.account_id && e.id !== id)
+          .reduce((acc, e) => acc + (e.entry_type === 'withdraw' ? -e.amount : e.amount), 0);
+        if (remainingBalance < 0) {
+          return {
+            ok: false,
+            error: 'Tidak dapat menghapus setoran ini karena saldo sudah terpakai untuk penarikan.',
+          };
+        }
+      }
+
+      const entryPath = `rooms/${roomCode}/personal_savings_entries/${id}`;
+      setSyncStatus('syncing');
+      try {
+        await deleteDoc(doc(db, 'rooms', roomCode, 'personal_savings_entries', id));
+        setSyncStatus('synced');
+        return { ok: true };
+      } catch (err) {
+        setSyncStatus('error');
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.DELETE, entryPath);
+          return {
+            ok: false,
+            error: 'Hanya pemilik tabungan yang dapat menghapus riwayat saldo ini.',
+          };
+        }
+        return { ok: false, error: 'Gagal menghapus riwayat tabungan pribadi.' };
+      }
+    },
+    [memberRole, personalSavings, personalSavingEntries, triggerFatalFirestoreError]
+  );
+
   const refreshSync = useCallback(async () => {
     const uid = auth.currentUser?.uid;
     const roomCode = activeRoomCodeRef.current;
@@ -1471,6 +1901,8 @@ export function useDuoKasStore() {
     transactions,
     goals,
     contributions,
+    personalSavings,
+    personalSavingEntries,
     summary,
     createRoom,
     joinRoom,
@@ -1489,5 +1921,11 @@ export function useDuoKasStore() {
     addContribution,
     updateContribution,
     deleteContribution,
+    addPersonalSavingAccount,
+    updatePersonalSavingAccount,
+    deletePersonalSavingAccount,
+    addPersonalSavingEntry,
+    updatePersonalSavingEntry,
+    deletePersonalSavingEntry,
   };
 }

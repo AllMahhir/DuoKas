@@ -46,9 +46,15 @@ const NAV_ITEMS: { id: NavSection; label: string; desc: string; icon: React.Reac
   },
   {
     id: 'savings',
-    label: 'Tabungan',
-    desc: 'Target tabungan bersama',
+    label: 'Tabungan Bersama',
+    desc: 'Target & setoran berdua',
     icon: <PiggyBank className="w-5 h-5" />,
+  },
+  {
+    id: 'personal_savings',
+    label: 'Tabungan Pribadi',
+    desc: 'Milik pribadi, rekan hanya lihat',
+    icon: <Lock className="w-5 h-5" />,
   },
   {
     id: 'settings',

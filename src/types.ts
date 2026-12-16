@@ -2,7 +2,14 @@ export type UserId = 'user_1' | 'user_2';
 
 export type TransactionType = 'income' | 'expense';
 
-export type NavSection = 'dashboard' | 'transactions' | 'savings' | 'settings';
+export type PersonalSavingEntryType = 'deposit' | 'withdraw';
+
+export type NavSection =
+  | 'dashboard'
+  | 'transactions'
+  | 'savings'
+  | 'personal_savings'
+  | 'settings';
 
 export type ThemeId =
   | 'oceanic'
@@ -111,6 +118,10 @@ export interface RoomSummary {
     user_2: UserBalanceSummary;
   };
   goal_totals: Record<string, number>;
+  personal_savings: {
+    user_1: number;
+    user_2: number;
+  };
 }
 
 export interface UserProfile {
@@ -146,6 +157,28 @@ export interface SavingsContribution {
   goal_id: string | null;
   user_id: UserId;
   authorUid?: string;
+  amount: number;
+  note: string;
+  created_at: string;
+}
+
+export interface PersonalSavingAccount {
+  id: string;
+  room_code: string;
+  title: string;
+  target_amount: number;
+  user_id: UserId;
+  ownerUid: string;
+  created_at: string;
+}
+
+export interface PersonalSavingEntry {
+  id: string;
+  room_code: string;
+  account_id: string;
+  user_id: UserId;
+  authorUid: string;
+  entry_type: PersonalSavingEntryType;
   amount: number;
   note: string;
   created_at: string;

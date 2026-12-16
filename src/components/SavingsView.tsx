@@ -1,8 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  ArrowDownLeft,
+  ArrowUpRight,
   ChevronDown,
   ChevronUp,
+  Eye,
+  Lock,
+  Minus,
   Pencil,
   PiggyBank,
   Plus,
@@ -13,6 +18,9 @@ import {
   DepositBurstEffect,
   GradientTheme,
   MutationResult,
+  PersonalSavingAccount,
+  PersonalSavingEntry,
+  PersonalSavingEntryType,
   SavingsContribution,
   SavingsGoal,
   Transaction,
@@ -34,10 +42,14 @@ interface SavingsViewProps {
   theme: GradientTheme;
   activeUser: UserId;
   currentUid?: string | null;
+  activeTab: 'shared' | 'personal';
+  onTabChange: (tab: 'shared' | 'personal') => void;
   profiles: UserProfile[];
   transactions: Transaction[];
   goals: SavingsGoal[];
   contributions: SavingsContribution[];
+  personalSavings: PersonalSavingAccount[];
+  personalSavingEntries: PersonalSavingEntry[];
   onAddGoal: (input: { title: string; target_amount: number }) => Promise<MutationResult>;
   onUpdateGoal: (
     id: string,
@@ -55,6 +67,30 @@ interface SavingsViewProps {
     input: { user_id: UserId; amount: number; note: string }
   ) => Promise<MutationResult>;
   onDeleteContribution: (id: string, confirmText: string) => Promise<MutationResult>;
+  onAddPersonalAccount: (input: {
+    title: string;
+    target_amount?: number;
+  }) => Promise<MutationResult>;
+  onUpdatePersonalAccount: (
+    id: string,
+    input: { title: string; target_amount?: number }
+  ) => Promise<MutationResult>;
+  onDeletePersonalAccount: (id: string, confirmText: string) => Promise<MutationResult>;
+  onAddPersonalEntry: (input: {
+    account_id: string;
+    entry_type: PersonalSavingEntryType;
+    amount: number;
+    note: string;
+  }) => Promise<MutationResult>;
+  onUpdatePersonalEntry: (
+    id: string,
+    input: {
+      entry_type: PersonalSavingEntryType;
+      amount: number;
+      note: string;
+    }
+  ) => Promise<MutationResult>;
+  onDeletePersonalEntry: (id: string, confirmText: string) => Promise<MutationResult>;
 }
 
 const PARTICLE_VECTORS = [
@@ -76,16 +112,26 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
   theme,
   activeUser,
   currentUid,
+  activeTab,
+  onTabChange,
   profiles,
   transactions,
   goals,
   contributions,
+  personalSavings,
+  personalSavingEntries,
   onAddGoal,
   onUpdateGoal,
   onDeleteGoal,
   onAddContribution,
   onUpdateContribution,
   onDeleteContribution,
+  onAddPersonalAccount,
+  onUpdatePersonalAccount,
+  onDeletePersonalAccount,
+  onAddPersonalEntry,
+  onUpdatePersonalEntry,
+  onDeletePersonalEntry,
 }) => {
   const user1 = profiles.find((p) => p.id === 'user_1')?.display_name ?? 'Pengguna 1';
   const user2 = profiles.find((p) => p.id === 'user_2')?.display_name ?? 'Pengguna 2';
@@ -115,6 +161,34 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
 
   // Deposit animation state
   const [burstEffect, setBurstEffect] = useState<DepositBurstEffect | null>(null);
+
+  // Personal Savings Create/Edit Account Modal state
+  const [personalAccountModalOpen, setPersonalAccountModalOpen] = useState(false);
+  const [editingPersonalAccount, setEditingPersonalAccount] =
+    useState<PersonalSavingAccount | null>(null);
+  const [personalTitle, setPersonalTitle] = useState('');
+  const [personalTargetInput, setPersonalTargetInput] = useState('');
+  const [personalAccountError, setPersonalAccountError] = useState<string | null>(null);
+  const [personalAccountBusy, setPersonalAccountBusy] = useState(false);
+
+  // Personal Savings Entry (Deposit / Withdraw) Modal state
+  const [activePersonalAccount, setActivePersonalAccount] =
+    useState<PersonalSavingAccount | null>(null);
+  const [editingPersonalEntry, setEditingPersonalEntry] =
+    useState<PersonalSavingEntry | null>(null);
+  const [personalEntryType, setPersonalEntryType] =
+    useState<PersonalSavingEntryType>('deposit');
+  const [personalAmountInput, setPersonalAmountInput] = useState('');
+  const [personalNote, setPersonalNote] = useState('');
+  const [personalEntryError, setPersonalEntryError] = useState<string | null>(null);
+  const [personalEntryBusy, setPersonalEntryBusy] = useState(false);
+
+  // Expanded personal account histories & delete targets
+  const [expandedPersonal, setExpandedPersonal] = useState<Record<string, boolean>>({});
+  const [deletePersonalAccountTarget, setDeletePersonalAccountTarget] =
+    useState<PersonalSavingAccount | null>(null);
+  const [deletePersonalEntryTarget, setDeletePersonalEntryTarget] =
+    useState<PersonalSavingEntry | null>(null);
 
   useEffect(() => {
     if (!burstEffect) return;
@@ -236,28 +310,193 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
     setEditingContrib(null);
   };
 
+  const openNewPersonalAccountModal = () => {
+    setEditingPersonalAccount(null);
+    setPersonalTitle('');
+    setPersonalTargetInput('');
+    setPersonalAccountError(null);
+    setPersonalAccountModalOpen(true);
+  };
+
+  const openEditPersonalAccountModal = (account: PersonalSavingAccount) => {
+    setEditingPersonalAccount(account);
+    setPersonalTitle(account.title);
+    setPersonalTargetInput(
+      account.target_amount > 0 ? account.target_amount.toLocaleString('id-ID') : ''
+    );
+    setPersonalAccountError(null);
+    setPersonalAccountModalOpen(true);
+  };
+
+  const handleSavePersonalAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!personalTitle.trim()) {
+      setPersonalAccountError('Nama tabungan pribadi wajib diisi.');
+      return;
+    }
+    const target = personalTargetInput.trim() ? parseNumberInput(personalTargetInput) : 0;
+
+    setPersonalAccountBusy(true);
+    setPersonalAccountError(null);
+    const res = editingPersonalAccount
+      ? await onUpdatePersonalAccount(editingPersonalAccount.id, {
+          title: personalTitle,
+          target_amount: target,
+        })
+      : await onAddPersonalAccount({
+          title: personalTitle,
+          target_amount: target,
+        });
+    setPersonalAccountBusy(false);
+
+    if (!res.ok) {
+      setPersonalAccountError(res.error ?? 'Gagal menyimpan tabungan pribadi.');
+      return;
+    }
+    setPersonalAccountModalOpen(false);
+  };
+
+  const openPersonalEntryModal = (
+    account: PersonalSavingAccount,
+    entryType: PersonalSavingEntryType
+  ) => {
+    setActivePersonalAccount(account);
+    setEditingPersonalEntry(null);
+    setPersonalEntryType(entryType);
+    setPersonalAmountInput('');
+    setPersonalNote('');
+    setPersonalEntryError(null);
+  };
+
+  const openEditPersonalEntryModal = (
+    account: PersonalSavingAccount,
+    entry: PersonalSavingEntry
+  ) => {
+    setActivePersonalAccount(account);
+    setEditingPersonalEntry(entry);
+    setPersonalEntryType(entry.entry_type);
+    setPersonalAmountInput(entry.amount.toLocaleString('id-ID'));
+    setPersonalNote(entry.note);
+    setPersonalEntryError(null);
+  };
+
+  const handleSavePersonalEntry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePersonalAccount) return;
+    const amount = parseNumberInput(personalAmountInput);
+    if (amount <= 0) {
+      setPersonalEntryError('Nominal harus lebih dari Rp 0.');
+      return;
+    }
+
+    setPersonalEntryBusy(true);
+    setPersonalEntryError(null);
+
+    const res = editingPersonalEntry
+      ? await onUpdatePersonalEntry(editingPersonalEntry.id, {
+          entry_type: personalEntryType,
+          amount,
+          note: personalNote,
+        })
+      : await onAddPersonalEntry({
+          account_id: activePersonalAccount.id,
+          entry_type: personalEntryType,
+          amount,
+          note: personalNote,
+        });
+
+    setPersonalEntryBusy(false);
+
+    if (!res.ok) {
+      setPersonalEntryError(res.error ?? 'Gagal menyimpan mutasi saldo pribadi.');
+      return;
+    }
+
+    setActivePersonalAccount(null);
+    setEditingPersonalEntry(null);
+  };
+
+  const personalTotalsByUser = {
+    user_1: Math.max(
+      0,
+      personalSavingEntries
+        .filter((e) => e.user_id === 'user_1')
+        .reduce((acc, e) => acc + (e.entry_type === 'withdraw' ? -e.amount : e.amount), 0)
+    ),
+    user_2: Math.max(
+      0,
+      personalSavingEntries
+        .filter((e) => e.user_id === 'user_2')
+        .reduce((acc, e) => acc + (e.entry_type === 'withdraw' ? -e.amount : e.amount), 0)
+    ),
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Tabungan Bersama</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight">
+            {activeTab === 'shared' ? 'Tabungan Bersama' : 'Tabungan Pribadi'}
+          </h1>
           <p className="text-sm text-[var(--dk-text-subtle)] mt-0.5">
-            Pantau progres target berdua dan kontribusi masing-masing pengguna
+            {activeTab === 'shared'
+              ? 'Pantau progres target berdua dan kontribusi masing-masing pengguna'
+              : 'Saldo & riwayat pribadi tetap terlihat rekan, tetapi hanya pemilik yang bisa mengubah'}
           </p>
         </div>
 
         <button
           type="button"
-          onClick={openNewGoalModal}
+          onClick={
+            activeTab === 'shared' ? openNewGoalModal : openNewPersonalAccountModal
+          }
           className="dk-tactile w-full sm:w-auto h-12 px-5 rounded-2xl text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
           style={{ background: theme.gradient }}
         >
           <Plus className="w-4 h-4" />
-          <span>Target Baru</span>
+          <span>{activeTab === 'shared' ? 'Target Baru' : 'Tabungan Pribadi Baru'}</span>
         </button>
       </div>
 
-      {goals.length === 0 ? (
+      {/* Mode Switcher: Tabungan Bersama vs Tabungan Pribadi */}
+      <div
+        role="tablist"
+        aria-label="Jenis tabungan"
+        className="dk-surface border border-[var(--dk-border)] rounded-2xl p-1.5 grid grid-cols-2 gap-1.5 max-w-md"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'shared'}
+          onClick={() => onTabChange('shared')}
+          className={`dk-tactile h-10 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+            activeTab === 'shared'
+              ? 'text-white shadow-sm'
+              : 'text-[var(--dk-text-muted)] hover:bg-[var(--dk-surface-hover)]'
+          }`}
+          style={activeTab === 'shared' ? { background: theme.gradient } : undefined}
+        >
+          <PiggyBank className="w-4 h-4 shrink-0" />
+          <span>Bersama ({goals.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'personal'}
+          onClick={() => onTabChange('personal')}
+          className={`dk-tactile h-10 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+            activeTab === 'personal'
+              ? 'text-white shadow-sm'
+              : 'text-[var(--dk-text-muted)] hover:bg-[var(--dk-surface-hover)]'
+          }`}
+          style={activeTab === 'personal' ? { background: theme.gradient } : undefined}
+        >
+          <Lock className="w-4 h-4 shrink-0" />
+          <span>Pribadi ({personalSavings.length})</span>
+        </button>
+      </div>
+
+      {activeTab === 'shared' && goals.length === 0 ? (
         <div className="dk-surface border border-[var(--dk-border)] rounded-3xl p-10 text-center">
           <div
             className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center text-white mb-4"
@@ -278,7 +517,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
             Buat Target Tabungan
           </button>
         </div>
-      ) : (
+      ) : activeTab === 'shared' ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {goals.map((goal) => {
             const goalContribs = contributions.filter((c) => c.goal_id === goal.id);
@@ -542,6 +781,333 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
               </motion.article>
             );
           })}
+        </div>
+      ) : null}
+
+      {/* Personal Savings Section (Owner writable, Partner read-only) */}
+      {activeTab === 'personal' && (
+        <div className="space-y-5">
+          {/* Per-user Personal Savings Total Summary */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {(
+              [
+                { id: 'user_1' as UserId, name: user1, total: personalTotalsByUser.user_1 },
+                { id: 'user_2' as UserId, name: user2, total: personalTotalsByUser.user_2 },
+              ]
+            ).map((u) => {
+              const isSelf = activeUser === u.id;
+              return (
+                <div
+                  key={u.id}
+                  className="dk-surface border border-[var(--dk-border)] rounded-3xl p-4 sm:p-5 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-xs text-[var(--dk-text-subtle)]">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: u.id === 'user_1' ? theme.from : theme.to }}
+                      />
+                      <span className="font-semibold text-[var(--dk-text)] truncate">
+                        Tabungan {u.name}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 shrink-0">
+                        {!isSelf && <Eye className="w-3 h-3" />}
+                        {isSelf ? 'Anda' : 'Hanya Lihat'}
+                      </span>
+                    </div>
+                    <p className="text-xl sm:text-2xl font-extrabold font-mono-num mt-1">
+                      {formatRupiah(u.total)}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {personalSavings.length === 0 ? (
+            <div className="dk-surface border border-[var(--dk-border)] rounded-3xl p-10 text-center">
+              <div
+                className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center text-white mb-4"
+                style={{ background: theme.gradient }}
+              >
+                <Lock className="w-7 h-7" />
+              </div>
+              <h2 className="text-lg font-bold">Belum Ada Tabungan Pribadi</h2>
+              <p className="text-sm text-[var(--dk-text-subtle)] mt-1.5 max-w-md mx-auto">
+                Buat kantong tabungan pribadi Anda. Rekan dapat melihat jumlah saldo dan riwayatnya secara transparan tanpa bisa menambah atau mengurangi saldo Anda.
+              </p>
+              <button
+                type="button"
+                onClick={openNewPersonalAccountModal}
+                className="dk-tactile mt-5 h-11 px-6 rounded-2xl text-white text-sm font-semibold cursor-pointer"
+                style={{ background: theme.gradient }}
+              >
+                Buat Tabungan Pribadi
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {personalSavings.map((account) => {
+                const accountEntries = personalSavingEntries.filter(
+                  (e) => e.account_id === account.id
+                );
+                const totalIn = accountEntries
+                  .filter((e) => e.entry_type === 'deposit')
+                  .reduce((acc, e) => acc + e.amount, 0);
+                const totalOut = accountEntries
+                  .filter((e) => e.entry_type === 'withdraw')
+                  .reduce((acc, e) => acc + e.amount, 0);
+                const balance = Math.max(0, totalIn - totalOut);
+                const hasTarget = account.target_amount > 0;
+                const pct = hasTarget
+                  ? balance >= account.target_amount
+                    ? 100
+                    : Math.min(99, Math.floor((balance / account.target_amount) * 100))
+                  : 0;
+
+                const ownerName = account.user_id === 'user_1' ? user1 : user2;
+                const isOwner = Boolean(currentUid && account.ownerUid === currentUid);
+                const isExpanded = Boolean(expandedPersonal[account.id]);
+
+                return (
+                  <motion.article
+                    key={account.id}
+                    layout
+                    className="dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-xs text-[var(--dk-text-subtle)] mb-1">
+                          {isOwner ? (
+                            <span className="font-semibold" style={{ color: theme.from }}>
+                              Milik Anda ({ownerName})
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 font-medium">
+                              <Eye className="w-3.5 h-3.5 shrink-0" />
+                              <span>Milik {ownerName} · Hanya Lihat</span>
+                            </span>
+                          )}
+                        </div>
+                        <h2 className="text-lg font-bold tracking-tight truncate">
+                          {account.title}
+                        </h2>
+                      </div>
+
+                      {isOwner && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditPersonalAccountModal(account)}
+                            aria-label="Edit tabungan pribadi"
+                            className="dk-tactile w-9 h-9 rounded-xl border border-[var(--dk-border)] flex items-center justify-center text-[var(--dk-text-muted)] hover:bg-[var(--dk-surface-hover)] cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletePersonalAccountTarget(account)}
+                            aria-label="Hapus tabungan pribadi"
+                            className="dk-tactile w-9 h-9 rounded-xl border border-[var(--dk-border)] flex items-center justify-center text-red-500 hover:bg-red-500/10 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mt-4 flex items-baseline justify-between gap-2">
+                      <div>
+                        <AnimatedNumber
+                          value={balance}
+                          formatter={(val) => formatRupiah(Math.round(val))}
+                          className="text-2xl sm:text-3xl font-extrabold font-mono-num"
+                        />
+                        <span className="block text-xs text-[var(--dk-text-subtle)] font-mono-num mt-0.5">
+                          {hasTarget
+                            ? `dari target ${formatRupiah(account.target_amount)}`
+                            : 'Saldo tabungan pribadi aktif'}
+                        </span>
+                      </div>
+
+                      {hasTarget && (
+                        <AnimatedNumber
+                          value={pct}
+                          formatter={(val) => `${Math.round(val)}%`}
+                          className="text-xl font-extrabold font-mono-num"
+                        />
+                      )}
+                    </div>
+
+                    {hasTarget && (
+                      <div className="mt-3 h-3 rounded-full bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-700 ease-out"
+                          style={{
+                            width: `${pct}%`,
+                            background: theme.gradient,
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    <div className="mt-4 pt-4 border-t border-[var(--dk-border)] grid grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <div className="flex items-center gap-1.5 text-[var(--dk-text-subtle)]">
+                          <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                          <span>Total Masuk</span>
+                        </div>
+                        <p className="font-bold font-mono-num text-sm text-emerald-600 dark:text-emerald-400 mt-1">
+                          {formatRupiah(totalIn)}
+                        </p>
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-1.5 text-[var(--dk-text-subtle)]">
+                          <ArrowUpRight className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                          <span>Total Keluar</span>
+                        </div>
+                        <p className="font-bold font-mono-num text-sm text-red-600 dark:text-red-400 mt-1">
+                          {formatRupiah(totalOut)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {!isOwner && (
+                      <div className="mt-4 px-3 py-2 rounded-xl bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] text-[11px] text-[var(--dk-text-subtle)] flex items-center gap-2">
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          Mode lihat saja — hanya {ownerName} yang dapat menambah atau mengurangi saldo.
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                      {isOwner && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openPersonalEntryModal(account, 'deposit')}
+                            className="dk-tactile flex-1 min-w-[115px] h-11 px-3 rounded-xl text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap"
+                            style={{ background: theme.gradient }}
+                          >
+                            <Plus className="w-4 h-4 shrink-0" />
+                            <span>Tambah</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={balance <= 0}
+                            onClick={() => openPersonalEntryModal(account, 'withdraw')}
+                            className="dk-tactile flex-1 min-w-[115px] h-11 px-3 rounded-xl border border-[var(--dk-border)] text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 hover:bg-[var(--dk-surface-hover)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                          >
+                            <Minus className="w-4 h-4 shrink-0" />
+                            <span>Kurangi</span>
+                          </button>
+                        </>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedPersonal((prev) => ({
+                            ...prev,
+                            [account.id]: !prev[account.id],
+                          }))
+                        }
+                        className={`dk-tactile h-11 px-3.5 rounded-xl border border-[var(--dk-border)] text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[var(--dk-surface-hover)] cursor-pointer whitespace-nowrap ${
+                          isOwner ? 'shrink-0' : 'w-full'
+                        }`}
+                      >
+                        <span>Riwayat ({accountEntries.length})</span>
+                        {isExpanded ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+
+                    <AnimatePresence>
+                      {isExpanded && (
+                        <motion.div
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={{ duration: 0.22 }}
+                          className="overflow-hidden"
+                        >
+                          <div className="mt-4 pt-4 border-t border-[var(--dk-border)] space-y-2.5">
+                            {accountEntries.length === 0 ? (
+                              <p className="text-xs text-[var(--dk-text-subtle)] text-center py-3">
+                                Belum ada riwayat mutasi saldo tabungan pribadi.
+                              </p>
+                            ) : (
+                              accountEntries.map((entry) => {
+                                const isDeposit = entry.entry_type === 'deposit';
+                                const canMutateEntry =
+                                  isOwner &&
+                                  Boolean(currentUid && entry.authorUid === currentUid);
+                                return (
+                                  <div
+                                    key={entry.id}
+                                    className="flex items-center justify-between gap-2 py-2 border-b last:border-b-0 border-[var(--dk-border)]"
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-semibold truncate">
+                                        {isDeposit ? 'Tambah Saldo' : 'Kurangi Saldo'}
+                                        {entry.note ? ` · ${entry.note}` : ''}
+                                      </p>
+                                      <p className="text-[11px] text-[var(--dk-text-subtle)]">
+                                        {formatDateId(entry.created_at)}
+                                      </p>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <span
+                                        className={`text-xs font-bold font-mono-num ${
+                                          isDeposit
+                                            ? 'text-emerald-600 dark:text-emerald-400'
+                                            : 'text-red-600 dark:text-red-400'
+                                        }`}
+                                      >
+                                        {isDeposit ? '+' : '-'}
+                                        {formatRupiah(entry.amount)}
+                                      </span>
+                                      {canMutateEntry && (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              openEditPersonalEntryModal(account, entry)
+                                            }
+                                            aria-label="Edit riwayat tabungan pribadi"
+                                            className="dk-tactile w-9 h-9 rounded-xl border border-[var(--dk-border)] flex items-center justify-center text-[var(--dk-text-muted)] hover:bg-[var(--dk-bg-alt)] cursor-pointer"
+                                          >
+                                            <Pencil className="w-3.5 h-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setDeletePersonalEntryTarget(entry)}
+                                            aria-label="Hapus riwayat tabungan pribadi"
+                                            className="dk-tactile w-9 h-9 rounded-xl border border-[var(--dk-border)] flex items-center justify-center text-red-500 hover:bg-red-500/10 cursor-pointer"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </motion.article>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -839,6 +1405,344 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
         onConfirm={async (confirmText) => {
           if (!deleteContribTarget) return { ok: false, error: 'Setoran tidak ditemukan.' };
           return onDeleteContribution(deleteContribTarget.id, confirmText);
+        }}
+      />
+
+      {/* Personal Saving Account Create / Edit Modal */}
+      <AnimatePresence>
+        {personalAccountModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-0 sm:p-4"
+            onClick={() => setPersonalAccountModalOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 30 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 20 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[90dvh] overflow-y-auto"
+            >
+              <div className="sm:hidden w-10 h-1.5 rounded-full bg-[var(--dk-border)] mx-auto mb-3.5" aria-hidden="true" />
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-lg font-bold">
+                  {editingPersonalAccount ? 'Edit Tabungan Pribadi' : 'Tabungan Pribadi Baru'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setPersonalAccountModalOpen(false)}
+                  aria-label="Tutup"
+                  className="dk-tactile w-9 h-9 rounded-xl border border-[var(--dk-border)] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSavePersonalAccount} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--dk-text-muted)] mb-1.5">
+                    Nama Tabungan Pribadi
+                  </label>
+                  <input
+                    type="text"
+                    value={personalTitle}
+                    onChange={(e) => setPersonalTitle(e.target.value)}
+                    placeholder="Contoh: Dana Pribadi, Tabungan Gadget"
+                    maxLength={80}
+                    className="w-full h-11 px-3.5 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--dk-text-muted)] mb-1.5">
+                    Target Nominal (Opsional)
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-[var(--dk-text-subtle)]">
+                      Rp
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={personalTargetInput}
+                      onChange={(e) => setPersonalTargetInput(formatNumberInput(e.target.value))}
+                      placeholder="Kosongkan jika tanpa target"
+                      className="w-full h-12 pl-11 pr-4 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-base font-bold font-mono-num focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                    />
+                  </div>
+                </div>
+
+                {personalAccountError && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-medium">
+                    {personalAccountError}
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setPersonalAccountModalOpen(false)}
+                    className="dk-tactile h-11 px-4 rounded-xl border border-[var(--dk-border)] text-sm font-semibold cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={personalAccountBusy}
+                    className="dk-tactile h-11 px-5 rounded-xl text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
+                    style={{ background: theme.gradient }}
+                  >
+                    {personalAccountBusy ? 'Menyimpan...' : 'Simpan'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Personal Saving Deposit / Withdraw / Edit Entry Modal */}
+      <AnimatePresence>
+        {activePersonalAccount && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-0 sm:p-4"
+            onClick={() => {
+              setActivePersonalAccount(null);
+              setEditingPersonalEntry(null);
+            }}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 30 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 20 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[90dvh] overflow-y-auto"
+            >
+              <div className="sm:hidden w-10 h-1.5 rounded-full bg-[var(--dk-border)] mx-auto mb-3.5" aria-hidden="true" />
+              <div className="flex items-center justify-between mb-4">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-bold truncate">
+                    {editingPersonalEntry
+                      ? 'Edit Mutasi Saldo'
+                      : personalEntryType === 'deposit'
+                      ? 'Tambah Saldo Pribadi'
+                      : 'Kurangi Saldo Pribadi'}
+                  </h2>
+                  <p className="text-xs text-[var(--dk-text-subtle)] truncate">
+                    {activePersonalAccount.title}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePersonalAccount(null);
+                    setEditingPersonalEntry(null);
+                  }}
+                  aria-label="Tutup"
+                  className="dk-tactile w-9 h-9 rounded-xl border border-[var(--dk-border)] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSavePersonalEntry} className="space-y-4">
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--dk-bg-alt)] border border-[var(--dk-border)]">
+                  <button
+                    type="button"
+                    onClick={() => setPersonalEntryType('deposit')}
+                    className={`dk-tactile h-10 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                      personalEntryType === 'deposit'
+                        ? 'bg-emerald-500 text-white shadow-sm'
+                        : 'text-[var(--dk-text-muted)]'
+                    }`}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah Saldo</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPersonalEntryType('withdraw')}
+                    className={`dk-tactile h-10 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                      personalEntryType === 'withdraw'
+                        ? 'bg-red-500 text-white shadow-sm'
+                        : 'text-[var(--dk-text-muted)]'
+                    }`}
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                    <span>Kurangi Saldo</span>
+                  </button>
+                </div>
+
+                {(() => {
+                  const baseBalance = personalSavingEntries
+                    .filter(
+                      (e) =>
+                        e.account_id === activePersonalAccount.id &&
+                        e.id !== editingPersonalEntry?.id
+                    )
+                    .reduce(
+                      (acc, e) => acc + (e.entry_type === 'withdraw' ? -e.amount : e.amount),
+                      0
+                    );
+                  const typedAmount = parseNumberInput(personalAmountInput);
+                  const nextBalance =
+                    personalEntryType === 'deposit'
+                      ? baseBalance + typedAmount
+                      : baseBalance - typedAmount;
+
+                  return (
+                    <div className="px-3.5 py-2.5 rounded-xl bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] text-xs space-y-1">
+                      <div className="flex items-center justify-between text-[var(--dk-text-subtle)]">
+                        <span>Saldo saat ini</span>
+                        <strong className="font-mono-num text-[var(--dk-text)]">
+                          {formatRupiah(baseBalance)}
+                        </strong>
+                      </div>
+                      {typedAmount > 0 && (
+                        <div className="flex items-center justify-between pt-1 border-t border-[var(--dk-border)] text-[var(--dk-text-subtle)]">
+                          <span>Saldo setelah mutasi</span>
+                          <strong
+                            className={`font-mono-num ${
+                              nextBalance < 0
+                                ? 'text-red-600 dark:text-red-400'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                          >
+                            {formatRupiah(nextBalance)}
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--dk-text-muted)] mb-1.5">
+                    Nominal (Rupiah)
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-[var(--dk-text-subtle)]">
+                      Rp
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={personalAmountInput}
+                      onChange={(e) => setPersonalAmountInput(formatNumberInput(e.target.value))}
+                      placeholder="250.000"
+                      className="w-full h-12 pl-11 pr-4 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-lg font-bold font-mono-num focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--dk-text-muted)] mb-1.5">
+                    Catatan (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={personalNote}
+                    onChange={(e) => setPersonalNote(e.target.value)}
+                    placeholder={
+                      personalEntryType === 'deposit'
+                        ? 'Contoh: Bonus lembur'
+                        : 'Contoh: Beli perlengkapan pribadi'
+                    }
+                    maxLength={200}
+                    className="w-full h-11 px-3.5 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                  />
+                </div>
+
+                {personalEntryError && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-medium">
+                    {personalEntryError}
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivePersonalAccount(null);
+                      setEditingPersonalEntry(null);
+                    }}
+                    className="dk-tactile h-11 px-4 rounded-xl border border-[var(--dk-border)] text-sm font-semibold cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={personalEntryBusy}
+                    className="dk-tactile h-11 px-5 rounded-xl text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
+                    style={{ background: theme.gradient }}
+                  >
+                    {personalEntryBusy
+                      ? 'Menyimpan...'
+                      : editingPersonalEntry
+                      ? 'Simpan Perubahan'
+                      : personalEntryType === 'deposit'
+                      ? 'Tambah Saldo'
+                      : 'Kurangi Saldo'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Delete Personal Saving Account Confirmation */}
+      <DeleteConfirmModal
+        open={Boolean(deletePersonalAccountTarget)}
+        title="Hapus Tabungan Pribadi?"
+        itemTitle={deletePersonalAccountTarget?.title ?? ''}
+        warningText="Tabungan pribadi ini beserta seluruh riwayat penambahan dan pengurangan saldonya akan dihapus permanen."
+        onCancel={() => setDeletePersonalAccountTarget(null)}
+        onConfirm={async (confirmText) => {
+          if (!deletePersonalAccountTarget) {
+            return { ok: false, error: 'Tabungan pribadi tidak ditemukan.' };
+          }
+          return onDeletePersonalAccount(deletePersonalAccountTarget.id, confirmText);
+        }}
+      />
+
+      {/* Delete Personal Saving Entry Confirmation */}
+      <DeleteConfirmModal
+        open={Boolean(deletePersonalEntryTarget)}
+        title="Hapus Riwayat Tabungan Pribadi?"
+        itemTitle={
+          deletePersonalEntryTarget
+            ? `${
+                deletePersonalEntryTarget.entry_type === 'deposit'
+                  ? 'Tambah Saldo'
+                  : 'Kurangi Saldo'
+              }${deletePersonalEntryTarget.note ? ` · ${deletePersonalEntryTarget.note}` : ''}`
+            : ''
+        }
+        itemMeta={
+          deletePersonalEntryTarget
+            ? formatDateId(deletePersonalEntryTarget.created_at)
+            : undefined
+        }
+        amountLabel={
+          deletePersonalEntryTarget
+            ? `${deletePersonalEntryTarget.entry_type === 'deposit' ? '+' : '-'}${formatRupiah(
+                deletePersonalEntryTarget.amount
+              )}`
+            : undefined
+        }
+        warningText="Riwayat mutasi ini akan dihapus permanen dan saldo tabungan pribadi Anda akan dihitung ulang."
+        onCancel={() => setDeletePersonalEntryTarget(null)}
+        onConfirm={async (confirmText) => {
+          if (!deletePersonalEntryTarget) {
+            return { ok: false, error: 'Riwayat tidak ditemukan.' };
+          }
+          return onDeletePersonalEntry(deletePersonalEntryTarget.id, confirmText);
         }}
       />
     </div>

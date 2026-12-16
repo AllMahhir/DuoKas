@@ -163,6 +163,45 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidPersonalSavingAccount(data) {
+      return data.keys().hasAll([
+          'id', 'room_code', 'title', 'target_amount', 'user_id', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'room_code', 'title', 'target_amount', 'user_id', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidRoomCode(data.room_code) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.target_amount is int && data.target_amount >= 0 && data.target_amount <= 1000000000000 &&
+        data.user_id in ['user_1', 'user_2'] &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalSavingEntry(data) {
+      return data.keys().hasAll([
+          'id', 'room_code', 'account_id', 'user_id', 'authorUid',
+          'entry_type', 'amount', 'note', 'idempotency_key', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'room_code', 'account_id', 'user_id', 'authorUid',
+          'entry_type', 'amount', 'note', 'idempotency_key', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidRoomCode(data.room_code) &&
+        isValidId(data.account_id) &&
+        data.user_id in ['user_1', 'user_2'] &&
+        isValidId(data.authorUid) &&
+        data.entry_type in ['deposit', 'withdraw'] &&
+        data.amount is int && data.amount >= 1 && data.amount <= 1000000000000 &&
+        data.note is string && data.note.size() <= 200 &&
+        data.idempotency_key is string && data.idempotency_key.size() <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidUserRoomLink(data) {
       return data.keys().hasAll(['room_code', 'room_name', 'role', 'joinedAt', 'updatedAt']) &&
         data.keys().hasOnly(['room_code', 'room_name', 'role', 'joinedAt', 'updatedAt']) &&
@@ -413,6 +452,98 @@ service cloud.firestore {
           (
             existing().authorUid == request.auth.uid ||
             !existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/savings_goals/$(existing().goal_id))
+          );
+      }
+
+      // Personal savings accounts: readable by both room members, writable ONLY by ownerUid
+      match /personal_savings/{accountId} {
+        allow get: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(accountId) &&
+          isRoomMember(roomCode);
+        allow list: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isRoomMember(roomCode) &&
+          existing().room_code == roomCode;
+        allow create: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(accountId) &&
+          isValidPersonalSavingAccount(incoming()) &&
+          incoming().id == accountId &&
+          incoming().room_code == roomCode &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isRoomMemberWithRole(roomCode) &&
+          incoming().user_id == getMemberRole(roomCode);
+        allow update: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(accountId) &&
+          isValidPersonalSavingAccount(incoming()) &&
+          isRoomMemberWithRole(roomCode) &&
+          existing().ownerUid == request.auth.uid &&
+          incoming().id == existing().id &&
+          incoming().room_code == existing().room_code &&
+          incoming().user_id == existing().user_id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'target_amount', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(accountId) &&
+          isRoomMemberWithRole(roomCode) &&
+          existing().ownerUid == request.auth.uid;
+      }
+
+      // Personal savings deposit/withdrawal entries: readable by both room members, writable ONLY by ownerUid
+      match /personal_savings_entries/{entryId} {
+        allow get: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(entryId) &&
+          isRoomMember(roomCode);
+        allow list: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isRoomMember(roomCode) &&
+          existing().room_code == roomCode;
+        allow create: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(entryId) &&
+          isValidPersonalSavingEntry(incoming()) &&
+          incoming().id == entryId &&
+          incoming().room_code == roomCode &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isRoomMemberWithRole(roomCode) &&
+          incoming().user_id == getMemberRole(roomCode) &&
+          exists(/databases/$(database)/documents/rooms/$(roomCode)/personal_savings/$(incoming().account_id)) &&
+          get(/databases/$(database)/documents/rooms/$(roomCode)/personal_savings/$(incoming().account_id)).data.ownerUid == request.auth.uid;
+        allow update: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(entryId) &&
+          isValidPersonalSavingEntry(incoming()) &&
+          isRoomMemberWithRole(roomCode) &&
+          existing().authorUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/rooms/$(roomCode)/personal_savings/$(existing().account_id)) &&
+          get(/databases/$(database)/documents/rooms/$(roomCode)/personal_savings/$(existing().account_id)).data.ownerUid == request.auth.uid &&
+          incoming().id == existing().id &&
+          incoming().room_code == existing().room_code &&
+          incoming().account_id == existing().account_id &&
+          incoming().user_id == existing().user_id &&
+          incoming().authorUid == existing().authorUid &&
+          incoming().idempotency_key == existing().idempotency_key &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['entry_type', 'amount', 'note', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(entryId) &&
+          isRoomMemberWithRole(roomCode) &&
+          existing().authorUid == request.auth.uid &&
+          (
+            !existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/personal_savings/$(existing().account_id)) ||
+            get(/databases/$(database)/documents/rooms/$(roomCode)/personal_savings/$(existing().account_id)).data.ownerUid == request.auth.uid
           );
       }
     }

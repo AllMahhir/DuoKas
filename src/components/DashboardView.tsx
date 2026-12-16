@@ -4,6 +4,8 @@ import {
   ArrowDownLeft,
   ArrowRight,
   ArrowUpRight,
+  Eye,
+  Lock,
   PiggyBank,
   Plus,
   TrendingUp,
@@ -12,6 +14,8 @@ import {
 import {
   GradientTheme,
   NavSection,
+  PersonalSavingAccount,
+  PersonalSavingEntry,
   RoomSummary,
   SavingsContribution,
   SavingsGoal,
@@ -33,9 +37,12 @@ interface DashboardViewProps {
   transactions: Transaction[];
   goals: SavingsGoal[];
   contributions: SavingsContribution[];
+  personalSavings: PersonalSavingAccount[];
+  personalSavingEntries: PersonalSavingEntry[];
   summary?: RoomSummary | null;
   onOpenNewTransaction: () => void;
   onNavigate: (section: NavSection) => void;
+  onOpenPersonalSavings: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -45,9 +52,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   transactions,
   goals,
   contributions,
+  personalSavings,
+  personalSavingEntries,
   summary,
   onOpenNewTransaction,
   onNavigate,
+  onOpenPersonalSavings,
 }) => {
   const now = new Date();
   const currentMonth = summary?.current_month ?? now.getMonth();
@@ -95,6 +105,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const recentTransactions = transactions.slice(0, 5);
   const topGoals = goals.slice(0, 3);
+
+  const calcPersonalTotal = (uid: UserId) => {
+    if (summary?.personal_savings) {
+      return summary.personal_savings[uid];
+    }
+    const raw = personalSavingEntries
+      .filter((e) => e.user_id === uid)
+      .reduce((acc, e) => acc + (e.entry_type === 'withdraw' ? -e.amount : e.amount), 0);
+    return Math.max(0, raw);
+  };
+  const u1PersonalTotal = calcPersonalTotal('user_1');
+  const u2PersonalTotal = calcPersonalTotal('user_2');
+  const u1PersonalCount = personalSavings.filter((a) => a.user_id === 'user_1').length;
+  const u2PersonalCount = personalSavings.filter((a) => a.user_id === 'user_2').length;
 
   return (
     <div className="space-y-6">
@@ -385,6 +409,80 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </section>
       </div>
+
+      {/* Personal Savings Transparency Overview (Read-Only for Partner) */}
+      <section className="dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6">
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-2 min-w-0">
+            <Lock className="w-4 h-4 text-[var(--dk-text-muted)] shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-base font-bold tracking-tight truncate">
+                Tabungan Pribadi
+              </h2>
+              <p className="text-xs text-[var(--dk-text-subtle)] truncate">
+                Saldo & riwayat transparan untuk rekan, hanya pemilik yang bisa mengubah
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenPersonalSavings}
+            className="dk-tactile text-xs font-semibold flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-[var(--dk-surface-hover)] cursor-pointer shrink-0"
+            style={{ color: theme.from }}
+          >
+            <span>Lihat Detail</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {(
+            [
+              {
+                id: 'user_1' as UserId,
+                name: user1,
+                total: u1PersonalTotal,
+                count: u1PersonalCount,
+              },
+              {
+                id: 'user_2' as UserId,
+                name: user2,
+                total: u2PersonalTotal,
+                count: u2PersonalCount,
+              },
+            ]
+          ).map((item) => {
+            const isOwn = activeUser === item.id;
+            return (
+              <div
+                key={item.id}
+                className="rounded-2xl bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] p-4 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs text-[var(--dk-text-subtle)]">
+                    <span className="font-semibold text-[var(--dk-text)] truncate">
+                      {item.name}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 shrink-0">
+                      {!isOwn && <Eye className="w-3 h-3" />}
+                      {isOwn ? 'Milik Anda' : 'Hanya Lihat'}
+                    </span>
+                  </div>
+                  <p className="text-lg sm:text-xl font-extrabold font-mono-num mt-1">
+                    {formatRupiah(item.total)}
+                  </p>
+                  <p className="text-[11px] text-[var(--dk-text-subtle)] mt-0.5">
+                    {item.count > 0
+                      ? `${item.count} kantong tabungan pribadi`
+                      : 'Belum ada tabungan pribadi'}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 };

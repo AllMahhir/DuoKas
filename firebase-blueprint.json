@@ -335,6 +335,132 @@
         }
       },
       "required": ["room_code", "room_name", "role", "joinedAt", "updatedAt"]
+    },
+    "PersonalSavingAccount": {
+      "title": "PersonalSavingAccount",
+      "description": "Personal savings account owned by one room member; partner can view balance and history read-only.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "room_code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "target_amount": {
+          "type": "integer"
+        },
+        "user_id": {
+          "type": "string",
+          "enum": ["user_1", "user_2"]
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "room_code",
+        "title",
+        "target_amount",
+        "user_id",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PersonalSavingEntry": {
+      "title": "PersonalSavingEntry",
+      "description": "Deposit or withdrawal history entry inside a PersonalSavingAccount; writable only by account owner.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "room_code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "account_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "user_id": {
+          "type": "string",
+          "enum": ["user_1", "user_2"]
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "entry_type": {
+          "type": "string",
+          "enum": ["deposit", "withdraw"]
+        },
+        "amount": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "idempotency_key": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "room_code",
+        "account_id",
+        "user_id",
+        "authorUid",
+        "entry_type",
+        "amount",
+        "note",
+        "idempotency_key",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -361,6 +487,14 @@
     "/rooms/{roomCode}/savings/{savingId}": {
       "schema": { "$ref": "#/entities/SavingContribution" },
       "description": "Per-room savings deposits linked to a valid goal."
+    },
+    "/rooms/{roomCode}/personal_savings/{accountId}": {
+      "schema": { "$ref": "#/entities/PersonalSavingAccount" },
+      "description": "Per-room personal savings accounts; readable by verified room members, writable only by ownerUid."
+    },
+    "/rooms/{roomCode}/personal_savings_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/PersonalSavingEntry" },
+      "description": "Per-room personal savings deposit/withdrawal entries; readable by verified room members, writable only by account ownerUid."
     },
     "/users/{uid}/room_links/{roomCode}": {
       "schema": { "$ref": "#/entities/UserRoomLink" },

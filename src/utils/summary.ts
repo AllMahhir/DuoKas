@@ -1,4 +1,5 @@
 import {
+  PersonalSavingEntry,
   RoomSummary,
   SavingsContribution,
   SavingsGoal,
@@ -38,7 +39,8 @@ export function computeRoomSummary(
   transactions: Transaction[],
   goals: SavingsGoal[],
   contributions: SavingsContribution[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  personalEntries: PersonalSavingEntry[] = []
 ): RoomSummary {
   const currentMonth = now.getMonth();
   const currentYear = now.getFullYear();
@@ -64,6 +66,14 @@ export function computeRoomSummary(
 
   const totalSavingsTarget = goals.reduce((acc, g) => acc + g.target_amount, 0);
 
+  let personalUser1 = 0;
+  let personalUser2 = 0;
+  for (const entry of personalEntries) {
+    const delta = entry.entry_type === 'withdraw' ? -entry.amount : entry.amount;
+    if (entry.user_id === 'user_1') personalUser1 += delta;
+    else if (entry.user_id === 'user_2') personalUser2 += delta;
+  }
+
   return {
     current_month: currentMonth,
     current_year: currentYear,
@@ -78,5 +88,9 @@ export function computeRoomSummary(
       user_2: calcUserBalance('user_2', transactions, contributions),
     },
     goal_totals: goalTotals,
+    personal_savings: {
+      user_1: Math.max(0, personalUser1),
+      user_2: Math.max(0, personalUser2),
+    },
   };
 }

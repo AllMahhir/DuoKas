@@ -245,7 +245,9 @@ export default function App() {
 
             <AnimatePresence mode="wait">
               <motion.div
-                key={activeSection}
+                key={
+                  activeSection === 'personal_savings' ? 'savings' : activeSection
+                }
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
@@ -259,12 +261,15 @@ export default function App() {
                     transactions={store.transactions}
                     goals={store.goals}
                     contributions={store.contributions}
+                    personalSavings={store.personalSavings}
+                    personalSavingEntries={store.personalSavingEntries}
                     summary={store.summary}
                     onOpenNewTransaction={() => {
                       setEditingTx(null);
                       setTxModalOpen(true);
                     }}
                     onNavigate={setActiveSection}
+                    onOpenPersonalSavings={() => setActiveSection('personal_savings')}
                   />
                 )}
 
@@ -287,21 +292,38 @@ export default function App() {
                   />
                 )}
 
-                {activeSection === 'savings' && (
+                {(activeSection === 'savings' ||
+                  activeSection === 'personal_savings') && (
                   <SavingsView
                     theme={activeTheme}
                     activeUser={activeUser}
                     currentUid={store.authUser?.uid}
+                    activeTab={
+                      activeSection === 'personal_savings' ? 'personal' : 'shared'
+                    }
+                    onTabChange={(tab) =>
+                      setActiveSection(
+                        tab === 'personal' ? 'personal_savings' : 'savings'
+                      )
+                    }
                     profiles={store.profiles}
                     transactions={store.transactions}
                     goals={store.goals}
                     contributions={store.contributions}
+                    personalSavings={store.personalSavings}
+                    personalSavingEntries={store.personalSavingEntries}
                     onAddGoal={store.addSavingsGoal}
                     onUpdateGoal={store.updateSavingsGoal}
                     onDeleteGoal={store.deleteSavingsGoal}
                     onAddContribution={store.addContribution}
                     onUpdateContribution={store.updateContribution}
                     onDeleteContribution={store.deleteContribution}
+                    onAddPersonalAccount={store.addPersonalSavingAccount}
+                    onUpdatePersonalAccount={store.updatePersonalSavingAccount}
+                    onDeletePersonalAccount={store.deletePersonalSavingAccount}
+                    onAddPersonalEntry={store.addPersonalSavingEntry}
+                    onUpdatePersonalEntry={store.updatePersonalSavingEntry}
+                    onDeletePersonalEntry={store.deletePersonalSavingEntry}
                   />
                 )}
 
