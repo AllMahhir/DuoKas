@@ -152,6 +152,19 @@ export default function App() {
         />
       )}
 
+      {/* 0.5 Loading active room session if splash finished first */}
+      {!showSplash && store.loading && (
+        <div className="min-h-dvh w-full flex flex-col items-center justify-center p-6 dk-bg">
+          <div
+            className="w-10 h-10 rounded-2xl animate-pulse mb-3 shadow-sm"
+            style={{ background: activeTheme.gradient }}
+          />
+          <p className="text-xs font-semibold text-[var(--dk-text-subtle)]">
+            Memulihkan sesi Room Anda...
+          </p>
+        </div>
+      )}
+
       {/* 0. Google Login gate before accessing Firestore rooms */}
       {store.authReady && !store.isFirebaseSignedIn && (
         <GoogleAuthGate
@@ -258,10 +271,17 @@ export default function App() {
                 key={
                   activeSection === 'personal_savings' ? 'savings' : activeSection
                 }
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                  transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
+                }}
+                exit={{
+                  opacity: 0,
+                  y: -4,
+                  transition: { duration: 0.14, ease: [0.22, 1, 0.36, 1] },
+                }}
               >
                 {activeSection === 'dashboard' && (
                   <DashboardView

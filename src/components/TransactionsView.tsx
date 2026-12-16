@@ -15,6 +15,7 @@ import {
   MONTH_NAMES_ID,
 } from '../utils/format';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
+import { ThemedSelect } from './ThemedSelect';
 
 interface TransactionsViewProps {
   theme: GradientTheme;
@@ -170,21 +171,22 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             >
               Bulan
             </label>
-            <select
+            <ThemedSelect
               id="tx-month-filter"
-              value={monthFilter}
-              onChange={(e) =>
-                setMonthFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))
+              ariaLabel="Filter bulan transaksi"
+              theme={theme}
+              value={monthFilter === 'all' ? 'all' : String(monthFilter)}
+              onChange={(val) =>
+                setMonthFilter(val === 'all' ? 'all' : Number(val))
               }
-              className="w-full h-11 px-3 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-sm font-medium focus:outline-none"
-            >
-              <option value="all">Semua Bulan</option>
-              {MONTH_NAMES_ID.map((m, idx) => (
-                <option key={m} value={idx}>
-                  {m}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: 'all', label: 'Semua Bulan' },
+                ...MONTH_NAMES_ID.map((m, idx) => ({
+                  value: String(idx),
+                  label: m,
+                })),
+              ]}
+            />
           </div>
 
           {/* Year dropdown */}
@@ -195,21 +197,22 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             >
               Tahun
             </label>
-            <select
+            <ThemedSelect
               id="tx-year-filter"
-              value={yearFilter}
-              onChange={(e) =>
-                setYearFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))
+              ariaLabel="Filter tahun transaksi"
+              theme={theme}
+              value={yearFilter === 'all' ? 'all' : String(yearFilter)}
+              onChange={(val) =>
+                setYearFilter(val === 'all' ? 'all' : Number(val))
               }
-              className="w-full h-11 px-3 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-sm font-medium focus:outline-none"
-            >
-              <option value="all">Semua Tahun</option>
-              {availableYears.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: 'all', label: 'Semua Tahun' },
+                ...availableYears.map((y) => ({
+                  value: String(y),
+                  label: String(y),
+                })),
+              ]}
+            />
           </div>
         </div>
 

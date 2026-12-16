@@ -2,6 +2,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: light;
   --dk-bg: #F4F1EA;
   --dk-bg-alt: #EFECE6;
   --dk-surface: #FAF8F5;
@@ -16,6 +17,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --dk-bg: #0F1117;
   --dk-bg-alt: #141720;
   --dk-surface: #181B24;
@@ -94,37 +96,41 @@
 .dk-tactile {
   position: relative;
   overflow: hidden;
-  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms ease, border-color 160ms ease;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease;
 }
 
 .dk-tactile:active {
-  transform: scale(0.965);
+  transform: scale(0.975);
 }
 
 .dk-tactile::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at center, rgba(255, 255, 255, 0.28) 0%, transparent 70%);
+  background: radial-gradient(circle at center, rgba(255, 255, 255, 0.24) 0%, transparent 70%);
   opacity: 0;
-  transform: scale(0.4);
-  transition: opacity 260ms ease, transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform: scale(0.5);
+  transition: opacity 300ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
 }
 
 .dk-tactile:active::after {
   opacity: 1;
-  transform: scale(1.25);
-  transition: opacity 60ms ease, transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform: scale(1.22);
+  transition: opacity 70ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Shimmer sweep for progress bar surge and splash */
 @keyframes dk-shimmer-sweep {
   0% {
-    transform: translateX(-120%) skewX(-18deg);
+    transform: translate3d(-120%, 0, 0) skewX(-18deg);
   }
   100% {
-    transform: translateX(240%) skewX(-18deg);
+    transform: translate3d(260%, 0, 0) skewX(-18deg);
   }
 }
 
@@ -140,8 +146,8 @@
   bottom: 0;
   left: 0;
   width: 45%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
-  animation: dk-shimmer-sweep 850ms cubic-bezier(0.16, 1, 0.3, 1) 1;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: dk-shimmer-sweep 1000ms cubic-bezier(0.22, 1, 0.36, 1) 1;
   pointer-events: none;
 }
 
@@ -149,36 +155,36 @@
 @keyframes dk-float-up {
   0% {
     opacity: 0;
-    transform: translateY(10px) scale(0.86);
+    transform: translate3d(0, 8px, 0) scale(0.92);
   }
-  18% {
+  20% {
     opacity: 1;
-    transform: translateY(-2px) scale(1.04);
+    transform: translate3d(0, -2px, 0) scale(1);
   }
-  78% {
+  80% {
     opacity: 1;
-    transform: translateY(-22px) scale(1);
+    transform: translate3d(0, -20px, 0) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translateY(-34px) scale(0.95);
+    transform: translate3d(0, -30px, 0) scale(0.97);
   }
 }
 
 .dk-float-badge {
-  animation: dk-float-up 1.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: dk-float-up 1.75s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
 }
 
 /* Subtle celebration ring pulse for wallet and savings cards */
 @keyframes dk-card-pulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.35);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.28);
     transform: scale(1);
   }
-  35% {
-    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0.12);
-    transform: scale(1.012);
+  38% {
+    box-shadow: 0 0 0 7px rgba(16, 185, 129, 0.1);
+    transform: scale(1.007);
   }
   100% {
     box-shadow: 0 0 0 14px rgba(16, 185, 129, 0);
@@ -187,7 +193,8 @@
 }
 
 .dk-card-pulse {
-  animation: dk-card-pulse 950ms cubic-bezier(0.16, 1, 0.3, 1) 1;
+  animation: dk-card-pulse 1050ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+  will-change: transform, box-shadow;
 }
 
 @media (prefers-reduced-motion: reduce) {

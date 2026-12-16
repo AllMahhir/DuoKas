@@ -617,10 +617,9 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
             const isBursting = burstEffect?.goalId === goal.id;
 
             return (
-              <motion.article
+              <article
                 key={goal.id}
-                layout
-                className="relative dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 overflow-visible"
+                className="relative dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 overflow-visible transition-shadow duration-300"
               >
                 {/* 100% Target Reached Geometric Particle Burst */}
                 <AnimatePresence>
@@ -717,7 +716,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                 {/* Progress bar with shimmer & surge */}
                 <div className="mt-3 h-3.5 rounded-full bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] overflow-hidden">
                   <div
-                    className={`dk-shimmer-bar h-full rounded-full transition-all duration-700 ease-out ${
+                    className={`dk-shimmer-bar h-full rounded-full transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       isBursting ? 'is-surging' : ''
                     }`}
                     style={{
@@ -795,7 +794,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: 'auto' }}
                       exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.22 }}
+                      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
                       className="overflow-hidden"
                     >
                       <div className="mt-4 pt-4 border-t border-[var(--dk-border)] space-y-2.5">
@@ -854,7 +853,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                     </motion.div>
                   )}
                 </AnimatePresence>
-              </motion.article>
+              </article>
             );
           })}
         </div>
@@ -951,10 +950,9 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                 const isPersonalBursting = personalBurstEffect?.accountId === account.id;
 
                 return (
-                  <motion.article
+                  <article
                     key={account.id}
-                    layout
-                    className={`relative dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 overflow-visible ${
+                    className={`relative dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 overflow-visible transition-shadow duration-300 ${
                       isPersonalBursting ? 'dk-card-pulse' : ''
                     }`}
                   >
@@ -1074,7 +1072,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                     {hasTarget && (
                       <div className="mt-3 h-3 rounded-full bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] overflow-hidden">
                         <div
-                          className={`dk-shimmer-bar h-full rounded-full transition-all duration-700 ease-out ${
+                          className={`dk-shimmer-bar h-full rounded-full transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                             isPersonalBursting ? 'is-surging' : ''
                           }`}
                           style={{
@@ -1166,7 +1164,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                           initial={{ opacity: 0, height: 0 }}
                           animate={{ opacity: 1, height: 'auto' }}
                           exit={{ opacity: 0, height: 0 }}
-                          transition={{ duration: 0.22 }}
+                          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
                           className="overflow-hidden"
                         >
                           <div className="mt-4 pt-4 border-t border-[var(--dk-border)] space-y-2.5">
@@ -1236,7 +1234,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                         </motion.div>
                       )}
                     </AnimatePresence>
-                  </motion.article>
+                  </article>
                 );
               })}
             </div>

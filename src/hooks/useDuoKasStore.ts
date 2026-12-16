@@ -70,6 +70,52 @@ export interface AuthUserSummary {
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_AMOUNT = 1_000_000_000_000;
+const ACTIVE_ROOM_STORAGE_PREFIX = 'duokas_active_room_';
+const EXPLICIT_LOBBY_PREFIX = 'duokas_explicit_lobby_';
+
+function saveActiveRoomHint(uid: string, roomCode: string): void {
+  try {
+    localStorage.setItem(`${ACTIVE_ROOM_STORAGE_PREFIX}${uid}`, roomCode);
+    localStorage.removeItem(`${EXPLICIT_LOBBY_PREFIX}${uid}`);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function markExplicitLobby(uid: string): void {
+  try {
+    localStorage.removeItem(`${ACTIVE_ROOM_STORAGE_PREFIX}${uid}`);
+    localStorage.setItem(`${EXPLICIT_LOBBY_PREFIX}${uid}`, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearAllRoomHints(uid: string): void {
+  try {
+    localStorage.removeItem(`${ACTIVE_ROOM_STORAGE_PREFIX}${uid}`);
+    localStorage.removeItem(`${EXPLICIT_LOBBY_PREFIX}${uid}`);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readActiveRoomHint(uid: string): string | null {
+  try {
+    const raw = localStorage.getItem(`${ACTIVE_ROOM_STORAGE_PREFIX}${uid}`);
+    return raw ? normalizeRoomCode(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function isExplicitLobbyMarked(uid: string): boolean {
+  try {
+    return localStorage.getItem(`${EXPLICIT_LOBBY_PREFIX}${uid}`) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function generateRoomCode(): string {
   const bytes = new Uint8Array(6);
@@ -203,20 +249,115 @@ export function useDuoKasStore() {
     setSyncError(null);
   }, []);
 
-  // 1. Auth readiness gate via onAuthStateChanged
+  const authRestoreTokenRef = useRef(0);
+
+  // 1. Auth readiness gate + automatic active Room restoration on reload
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(
       auth,
       (firebaseUser) => {
+        const token = ++authRestoreTokenRef.current;
         const mapped = mapFirebaseUser(firebaseUser);
         setAuthUser(mapped);
         setAuthReady(true);
-        setLoading(false);
 
         if (!mapped || !mapped.emailVerified) {
           clearSessionMemory();
           setSavedRooms([]);
+          setLoading(false);
+          return;
         }
+
+        // If already inside a room for this signed-in session, keep active state
+        if (activeRoomCodeRef.current) {
+          setLoading(false);
+          return;
+        }
+
+        setLoading(true);
+        void (async () => {
+          try {
+            const uid = mapped.uid;
+            let candidateCode = readActiveRoomHint(uid);
+
+            if (!candidateCode && !isExplicitLobbyMarked(uid)) {
+              const linksSnap = await getDocs(
+                query(collection(db, `users/${uid}/room_links`), limit(10))
+              );
+              const links: SavedRoomLink[] = linksSnap.docs
+                .map((d) => {
+                  const data = d.data();
+                  return {
+                    room_code: String(data.room_code || d.id),
+                    room_name: String(data.room_name || 'Room DuoKas'),
+                    role: (data.role === 'user_1' || data.role === 'user_2'
+                      ? data.role
+                      : 'pending') as 'pending' | UserId,
+                    joined_at: timestampToIso(data.joinedAt),
+                    updated_at: timestampToIso(data.updatedAt),
+                  };
+                })
+                .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+
+              if (authRestoreTokenRef.current !== token) return;
+              setSavedRooms(links);
+              if (links.length > 0) {
+                candidateCode = normalizeRoomCode(links[0].room_code);
+              }
+            }
+
+            if (candidateCode && /^[A-Z0-9]{6}$/.test(candidateCode)) {
+              try {
+                const memberSnap = await getDoc(
+                  doc(db, 'rooms', candidateCode, 'members', uid)
+                );
+                if (memberSnap.exists()) {
+                  const roomSnap = await getDoc(doc(db, 'rooms', candidateCode));
+                  if (roomSnap.exists() && authRestoreTokenRef.current === token) {
+                    const d = roomSnap.data();
+                    const roleData = memberSnap.data().role;
+                    const resolvedRole: UserId | null =
+                      roleData === 'user_1' || roleData === 'user_2' ? roleData : null;
+                    const room: RoomConfig = {
+                      room_code: String(d.room_code),
+                      room_name: String(d.room_name),
+                      user_1_name: String(d.user_1_name),
+                      user_2_name: String(d.user_2_name),
+                      has_pin: true,
+                      savings_target: Number(d.savings_target || 0),
+                      created_at: timestampToIso(d.createdAt),
+                      updated_at: timestampToIso(d.updatedAt),
+                    };
+                    setActiveRoom(room);
+                    setMemberRole(resolvedRole);
+                    setActiveRoomCode(candidateCode);
+                    activeRoomCodeRef.current = candidateCode;
+                    saveActiveRoomHint(uid, candidateCode);
+                  } else if (authRestoreTokenRef.current === token) {
+                    markExplicitLobby(uid);
+                  }
+                } else if (authRestoreTokenRef.current === token) {
+                  markExplicitLobby(uid);
+                }
+              } catch (err) {
+                if (isFirestorePermissionError(err)) {
+                  // PIN changed or permission denied -> clear stale room hint and fall back to Lobby
+                  markExplicitLobby(uid);
+                } else if (authRestoreTokenRef.current === token) {
+                  // Transient/offline error -> attach listeners so Firestore cache/reconnect restores Room
+                  setActiveRoomCode(candidateCode);
+                  activeRoomCodeRef.current = candidateCode;
+                }
+              }
+            }
+          } catch {
+            // Non-fatal startup restore failure
+          } finally {
+            if (authRestoreTokenRef.current === token) {
+              setLoading(false);
+            }
+          }
+        })();
       },
       (err) => {
         setAuthError(err.message || 'Gagal memverifikasi status login Google.');
@@ -311,6 +452,8 @@ export function useDuoKasStore() {
       doc(db, 'rooms', activeRoomCode),
       (snap) => {
         if (!snap.exists()) {
+          const curUid = auth.currentUser?.uid;
+          if (curUid) markExplicitLobby(curUid);
           clearSessionMemory();
           return;
         }
@@ -338,6 +481,7 @@ export function useDuoKasStore() {
       doc(db, 'rooms', activeRoomCode, 'members', uid),
       (snap) => {
         if (!snap.exists()) {
+          markExplicitLobby(uid);
           clearSessionMemory();
           return;
         }
@@ -617,6 +761,8 @@ export function useDuoKasStore() {
   }, []);
 
   const signOutGoogle = useCallback(async () => {
+    const uid = auth.currentUser?.uid;
+    if (uid) clearAllRoomHints(uid);
     clearSessionMemory();
     setSavedRooms([]);
     try {
@@ -949,6 +1095,10 @@ export function useDuoKasStore() {
 
   const activateSession = useCallback(async (ticket: RoomSessionTicket) => {
     const normalized = normalizeRoomCode(ticket.room.room_code || ticket.sessionToken);
+    const uid = auth.currentUser?.uid;
+    if (uid && normalized) {
+      saveActiveRoomHint(uid, normalized);
+    }
     setActiveRoom(ticket.room);
     setMemberRole(ticket.initialRole ?? null);
     setActiveRoomCode(normalized);
@@ -996,6 +1146,10 @@ export function useDuoKasStore() {
   const logout = useCallback(async () => {
     const prevRoomCode = activeRoomCodeRef.current;
     const uid = auth.currentUser?.uid;
+
+    if (uid) {
+      markExplicitLobby(uid);
+    }
 
     // Detach live room listeners first before deleting membership document
     clearSessionMemory();

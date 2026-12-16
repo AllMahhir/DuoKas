@@ -41,6 +41,7 @@ import {
   setSoundEnabled,
 } from '../utils/soundEffects';
 import { PWAInstallButton } from './PWAInstallButton';
+import { ThemedSelect } from './ThemedSelect';
 
 interface SettingsRecapViewProps {
   theme: GradientTheme;
@@ -330,31 +331,29 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
           </div>
 
           <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2.5">
-            <select
-              aria-label="Pilih bulan rekap"
+            <ThemedSelect
+              ariaLabel="Pilih bulan rekap"
+              theme={theme}
               value={selectedMonth}
-              onChange={(e) => setSelectedMonth(Number(e.target.value))}
-              className="w-full lg:w-auto h-11 px-3 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-sm font-medium"
-            >
-              {MONTH_NAMES_ID.map((m, idx) => (
-                <option key={m} value={idx}>
-                  {m}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setSelectedMonth(val)}
+              options={MONTH_NAMES_ID.map((m, idx) => ({
+                value: idx,
+                label: m,
+              }))}
+              className="w-full lg:w-36"
+            />
 
-            <select
-              aria-label="Pilih tahun rekap"
+            <ThemedSelect
+              ariaLabel="Pilih tahun rekap"
+              theme={theme}
               value={selectedYear}
-              onChange={(e) => setSelectedYear(Number(e.target.value))}
-              className="w-full lg:w-auto h-11 px-3 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-sm font-medium"
-            >
-              {availableYears.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setSelectedYear(val)}
+              options={availableYears.map((y) => ({
+                value: y,
+                label: String(y),
+              }))}
+              className="w-full lg:w-28"
+            />
 
             <button
               type="button"

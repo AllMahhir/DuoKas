@@ -10,14 +10,14 @@ interface AnimatedNumberProps {
 export const AnimatedNumber: React.FC<AnimatedNumberProps> = ({
   value,
   formatter,
-  durationMs = 750,
+  durationMs = 680,
   className = '',
 }) => {
   const [displayValue, setDisplayValue] = useState(value);
-  const prevValueRef = useRef(value);
+  const currentValueRef = useRef(value);
 
   useEffect(() => {
-    const startVal = prevValueRef.current;
+    const startVal = currentValueRef.current;
     const endVal = value;
     if (startVal === endVal) return;
 
@@ -26,7 +26,7 @@ export const AnimatedNumber: React.FC<AnimatedNumberProps> = ({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (prefersReduced) {
-      prevValueRef.current = endVal;
+      currentValueRef.current = endVal;
       setDisplayValue(endVal);
       return;
     }
@@ -37,15 +37,16 @@ export const AnimatedNumber: React.FC<AnimatedNumberProps> = ({
     const step = (now: number) => {
       const elapsed = now - startTime;
       const progress = Math.min(1, elapsed / durationMs);
-      // Cubic ease-out
-      const eased = 1 - Math.pow(1 - progress, 3);
+      // Silky quartic ease-out
+      const eased = 1 - Math.pow(1 - progress, 4);
       const current = startVal + (endVal - startVal) * eased;
+      currentValueRef.current = current;
       setDisplayValue(current);
 
       if (progress < 1) {
         rafId = requestAnimationFrame(step);
       } else {
-        prevValueRef.current = endVal;
+        currentValueRef.current = endVal;
         setDisplayValue(endVal);
       }
     };
