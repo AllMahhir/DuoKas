@@ -1,0 +1,82 @@
+import {
+  RoomSummary,
+  SavingsContribution,
+  SavingsGoal,
+  Transaction,
+  UserBalanceSummary,
+  UserId,
+} from '../types';
+import { getMonthYearKey } from './format';
+
+function calcUserBalance(
+  uid: UserId,
+  txList: Transaction[],
+  contribList: SavingsContribution[]
+): UserBalanceSummary {
+  let income = 0;
+  let expense = 0;
+  for (const t of txList) {
+    if (t.user_id !== uid) continue;
+    if (t.type === 'income') income += t.amount;
+    else if (t.type === 'expense') expense += t.amount;
+  }
+
+  let saved = 0;
+  for (const c of contribList) {
+    if (c.user_id === uid) saved += c.amount;
+  }
+
+  return {
+    income,
+    expense,
+    saved,
+    balance: income - expense - saved,
+  };
+}
+
+export function computeRoomSummary(
+  transactions: Transaction[],
+  goals: SavingsGoal[],
+  contributions: SavingsContribution[],
+  now: Date = new Date()
+): RoomSummary {
+  const currentMonth = now.getMonth();
+  const currentYear = now.getFullYear();
+
+  const monthlyTx = transactions.filter((t) => {
+    const key = getMonthYearKey(t.transaction_date);
+    return key?.month === currentMonth && key?.year === currentYear;
+  });
+
+  const monthlyContribs = contributions.filter((c) => {
+    const key = getMonthYearKey(c.created_at);
+    return key?.month === currentMonth && key?.year === currentYear;
+  });
+
+  const goalTotals: Record<string, number> = {};
+  let totalSharedSavings = 0;
+  for (const c of contributions) {
+    totalSharedSavings += c.amount;
+    if (c.goal_id) {
+      goalTotals[c.goal_id] = (goalTotals[c.goal_id] ?? 0) + c.amount;
+    }
+  }
+
+  const totalSavingsTarget = goals.reduce((acc, g) => acc + g.target_amount, 0);
+
+  return {
+    current_month: currentMonth,
+    current_year: currentYear,
+    total_shared_savings: totalSharedSavings,
+    total_savings_target: totalSavingsTarget,
+    monthly: {
+      user_1: calcUserBalance('user_1', monthlyTx, monthlyContribs),
+      user_2: calcUserBalance('user_2', monthlyTx, monthlyContribs),
+    },
+    all_time: {
+      user_1: calcUserBalance('user_1', transactions, contributions),
+      user_2: calcUserBalance('user_2', transactions, contributions),
+    },
+    goal_totals: goalTotals,
+  };
+}

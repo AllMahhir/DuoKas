@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, DoorOpen, RefreshCw, X } from 'lucide-react';
 import { DashboardView } from './components/DashboardView';
+import { GoogleAuthGate } from './components/GoogleAuthGate';
 import { RoleSelectGate } from './components/RoleSelectGate';
 import { RoomLobby } from './components/RoomLobby';
 import { SavingsView } from './components/SavingsView';
@@ -141,30 +142,56 @@ export default function App() {
         />
       )}
 
-      {/* 1. Lobby when not authenticated in any server-verified room session */}
-      {!store.loading && (!store.isAuthenticated || !activeRoom) && (
-        <RoomLobby
+      {/* 0. Google Login gate before accessing Firestore rooms */}
+      {store.authReady && !store.isFirebaseSignedIn && (
+        <GoogleAuthGate
           theme={activeTheme}
-          onCreateRoom={store.createRoom}
-          onJoinRoom={store.joinRoom}
-          onEnterRoom={handleEnterRoom}
+          onSignIn={store.signInWithGoogle}
+          errorMessage={store.authError}
         />
       )}
 
-      {/* 2. Role Select Gate bound to server session */}
-      {!store.loading && store.isAuthenticated && activeRoom && activeUser === null && (
-        <RoleSelectGate
-          theme={activeTheme}
-          roomCode={activeRoom.room_code}
-          roomName={activeRoom.room_name}
-          profiles={store.profiles}
-          onLockUser={store.selectMemberRole}
-          onLeaveRoom={handleLeaveRoom}
-        />
-      )}
+      {/* 1. Lobby when signed in with Google but not yet inside any Room */}
+      {store.authReady &&
+        store.isFirebaseSignedIn &&
+        !store.loading &&
+        (!store.isAuthenticated || !activeRoom) && (
+          <RoomLobby
+            theme={activeTheme}
+            userEmail={store.authUser?.email}
+            savedRooms={store.savedRooms}
+            onOpenSavedRoom={store.openSavedRoom}
+            onSignOutGoogle={store.signOutGoogle}
+            onCreateRoom={store.createRoom}
+            onJoinRoom={store.joinRoom}
+            onEnterRoom={handleEnterRoom}
+          />
+        )}
+
+      {/* 2. Role Select Gate bound to Room membership */}
+      {store.authReady &&
+        store.isFirebaseSignedIn &&
+        !store.loading &&
+        store.isAuthenticated &&
+        activeRoom &&
+        activeUser === null && (
+          <RoleSelectGate
+            theme={activeTheme}
+            roomCode={activeRoom.room_code}
+            roomName={activeRoom.room_name}
+            profiles={store.profiles}
+            onLockUser={store.selectMemberRole}
+            onLeaveRoom={handleLeaveRoom}
+          />
+        )}
 
       {/* 3. Main Authenticated Room Workspace */}
-      {!store.loading && store.isAuthenticated && activeRoom && activeUser !== null && (
+      {store.authReady &&
+        store.isFirebaseSignedIn &&
+        !store.loading &&
+        store.isAuthenticated &&
+        activeRoom &&
+        activeUser !== null && (
         <>
           <TopNavHeader
             activeSection={activeSection}
@@ -245,6 +272,7 @@ export default function App() {
                   <TransactionsView
                     theme={activeTheme}
                     activeUser={activeUser}
+                    currentUid={store.authUser?.uid}
                     profiles={store.profiles}
                     transactions={store.transactions}
                     onOpenNew={() => {
@@ -263,6 +291,7 @@ export default function App() {
                   <SavingsView
                     theme={activeTheme}
                     activeUser={activeUser}
+                    currentUid={store.authUser?.uid}
                     profiles={store.profiles}
                     transactions={store.transactions}
                     goals={store.goals}
@@ -284,6 +313,8 @@ export default function App() {
                     isDark={isDark}
                     onToggleDark={() => setIsDark((prev) => !prev)}
                     storageMode={store.storageMode}
+                    userEmail={store.authUser?.email}
+                    onSignOutGoogle={store.signOutGoogle}
                     roomCode={activeRoom.room_code}
                     roomName={activeRoom.room_name}
                     onUpdateRoomName={store.updateRoomName}

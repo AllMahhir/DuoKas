@@ -1,0 +1,440 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidDigest(digest) {
+      return digest is string && digest.size() == 64 && digest.matches('^[a-f0-9]{64}$');
+    }
+
+    function isRoomMember(roomCode) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/rooms/$(roomCode)/members/$(request.auth.uid)) &&
+        exists(/databases/$(database)/documents/rooms/$(roomCode)/vault/pin) &&
+        get(/databases/$(database)/documents/rooms/$(roomCode)/members/$(request.auth.uid)).data.joinPinDigest ==
+          get(/databases/$(database)/documents/rooms/$(roomCode)/vault/pin).data.pinDigest;
+    }
+
+    function getMemberRole(roomCode) {
+      return get(/databases/$(database)/documents/rooms/$(roomCode)/members/$(request.auth.uid)).data.role;
+    }
+
+    function isRoomMemberWithRole(roomCode) {
+      return isRoomMember(roomCode) && getMemberRole(roomCode) in ['user_1', 'user_2'];
+    }
+
+    // Entity validation blueprints
+    function isValidRoom(data) {
+      return data.keys().hasAll([
+          'room_code', 'room_name', 'user_1_name', 'user_2_name',
+          'ownerUid', 'savings_target', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'room_code', 'room_name', 'user_1_name', 'user_2_name',
+          'ownerUid', 'savings_target', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidRoomCode(data.room_code) &&
+        data.room_name is string && data.room_name.size() >= 1 && data.room_name.size() <= 60 &&
+        data.user_1_name is string && data.user_1_name.size() >= 1 && data.user_1_name.size() <= 40 &&
+        data.user_2_name is string && data.user_2_name.size() >= 1 && data.user_2_name.size() <= 40 &&
+        isValidId(data.ownerUid) &&
+        data.savings_target is int && data.savings_target >= 0 && data.savings_target <= 1000000000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPinVaultCreate(data) {
+      return data.keys().hasAll(['pinDigest', 'updatedAt']) &&
+        data.keys().hasOnly(['pinDigest', 'updatedAt']) &&
+        isValidDigest(data.pinDigest) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPinVaultUpdate(data) {
+      return data.keys().hasAll(['pinDigest', 'currentPinDigest', 'updatedAt']) &&
+        data.keys().hasOnly(['pinDigest', 'currentPinDigest', 'updatedAt']) &&
+        isValidDigest(data.pinDigest) &&
+        isValidDigest(data.currentPinDigest) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRoomMember(data) {
+      return data.keys().hasAll(['uid', 'role', 'joinPinDigest', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'joinPinDigest', 'joinedAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.role in ['pending', 'user_1', 'user_2'] &&
+        isValidDigest(data.joinPinDigest) &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'id', 'room_code', 'user_id', 'authorUid', 'type', 'category',
+          'amount', 'note', 'transaction_date', 'idempotency_key', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'room_code', 'user_id', 'authorUid', 'type', 'category',
+          'amount', 'note', 'transaction_date', 'idempotency_key', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidRoomCode(data.room_code) &&
+        data.user_id in ['user_1', 'user_2'] &&
+        isValidId(data.authorUid) &&
+        data.type in ['income', 'expense'] &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+        data.amount is int && data.amount >= 1 && data.amount <= 1000000000000 &&
+        data.note is string && data.note.size() <= 200 &&
+        data.transaction_date is string && data.transaction_date.size() == 10 &&
+        data.transaction_date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.idempotency_key is string && data.idempotency_key.size() <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSavingsGoal(data) {
+      return data.keys().hasAll([
+          'id', 'room_code', 'title', 'target_amount', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'room_code', 'title', 'target_amount', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidRoomCode(data.room_code) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.target_amount is int && data.target_amount >= 1 && data.target_amount <= 1000000000000 &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSaving(data) {
+      return data.keys().hasAll([
+          'id', 'room_code', 'goal_id', 'user_id', 'authorUid',
+          'amount', 'note', 'idempotency_key', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'room_code', 'goal_id', 'user_id', 'authorUid',
+          'amount', 'note', 'idempotency_key', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidRoomCode(data.room_code) &&
+        isValidId(data.goal_id) &&
+        data.user_id in ['user_1', 'user_2'] &&
+        isValidId(data.authorUid) &&
+        data.amount is int && data.amount >= 1 && data.amount <= 1000000000000 &&
+        data.note is string && data.note.size() <= 200 &&
+        data.idempotency_key is string && data.idempotency_key.size() <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserRoomLink(data) {
+      return data.keys().hasAll(['room_code', 'room_name', 'role', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['room_code', 'room_name', 'role', 'joinedAt', 'updatedAt']) &&
+        isValidRoomCode(data.room_code) &&
+        data.room_name is string && data.room_name.size() >= 1 && data.room_name.size() <= 60 &&
+        data.role in ['pending', 'user_1', 'user_2'] &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Room documents
+    match /rooms/{roomCode} {
+      allow get: if isSignedIn() && isVerifiedUser() && isValidRoomCode(roomCode) && isRoomMember(roomCode);
+      allow list: if false;
+      allow create: if isSignedIn() && isVerifiedUser() &&
+        isValidRoomCode(roomCode) &&
+        isValidRoom(incoming()) &&
+        incoming().room_code == roomCode &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/members/$(request.auth.uid)) &&
+        existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/vault/pin);
+      allow update: if isSignedIn() && isVerifiedUser() &&
+        isValidRoomCode(roomCode) &&
+        isValidRoom(incoming()) &&
+        isRoomMemberWithRole(roomCode) &&
+        incoming().room_code == existing().room_code &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['room_name', 'updatedAt']) ||
+          (
+            getMemberRole(roomCode) == 'user_1' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['user_1_name', 'updatedAt'])
+          ) ||
+          (
+            getMemberRole(roomCode) == 'user_2' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['user_2_name', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+
+      // Write-only PIN vault (never client-readable)
+      match /vault/{vaultId} {
+        allow read, delete: if false;
+        allow create: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          vaultId == 'pin' &&
+          isValidPinVaultCreate(incoming()) &&
+          incoming().updatedAt == request.time &&
+          getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid;
+        allow update: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          vaultId == 'pin' &&
+          isRoomMemberWithRole(roomCode) &&
+          isValidPinVaultUpdate(incoming()) &&
+          incoming().currentPinDigest == existing().pinDigest &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['pinDigest', 'currentPinDigest', 'updatedAt']) &&
+          getAfter(/databases/$(database)/documents/rooms/$(roomCode)/members/$(request.auth.uid)).data.joinPinDigest == incoming().pinDigest;
+      }
+
+      // Room memberships
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(memberUid) &&
+          (memberUid == request.auth.uid || isRoomMember(roomCode));
+        allow list: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isRoomMember(roomCode);
+        allow create: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(memberUid) &&
+          memberUid == request.auth.uid &&
+          isValidRoomMember(incoming()) &&
+          incoming().uid == request.auth.uid &&
+          incoming().joinedAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            (
+              existsAfter(/databases/$(database)/documents/rooms/$(roomCode)) &&
+              getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid &&
+              existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/vault/pin) &&
+              incoming().joinPinDigest == getAfter(/databases/$(database)/documents/rooms/$(roomCode)/vault/pin).data.pinDigest
+            ) ||
+            (
+              exists(/databases/$(database)/documents/rooms/$(roomCode)/vault/pin) &&
+              incoming().joinPinDigest == get(/databases/$(database)/documents/rooms/$(roomCode)/vault/pin).data.pinDigest
+            )
+          );
+        allow update: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(memberUid) &&
+          memberUid == request.auth.uid &&
+          isValidRoomMember(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (
+              isRoomMember(roomCode) &&
+              existing().role == 'pending' &&
+              incoming().role in ['user_1', 'user_2'] &&
+              incoming().joinPinDigest == existing().joinPinDigest &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+            ) ||
+            (
+              exists(/databases/$(database)/documents/rooms/$(roomCode)/vault/pin) &&
+              incoming().role == existing().role &&
+              incoming().joinPinDigest == getAfter(/databases/$(database)/documents/rooms/$(roomCode)/vault/pin).data.pinDigest &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['joinPinDigest', 'updatedAt'])
+            )
+          );
+        allow delete: if isOwner(memberUid) && isValidRoomCode(roomCode);
+      }
+
+      // Room transactions
+      match /transactions/{txId} {
+        allow get: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(txId) &&
+          isRoomMember(roomCode);
+        allow list: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isRoomMember(roomCode) &&
+          existing().room_code == roomCode;
+        allow create: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(txId) &&
+          isValidTransaction(incoming()) &&
+          incoming().id == txId &&
+          incoming().room_code == roomCode &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isRoomMemberWithRole(roomCode) &&
+          incoming().user_id == getMemberRole(roomCode);
+        allow update: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(txId) &&
+          isValidTransaction(incoming()) &&
+          isRoomMemberWithRole(roomCode) &&
+          existing().authorUid == request.auth.uid &&
+          incoming().id == existing().id &&
+          incoming().room_code == existing().room_code &&
+          incoming().user_id == existing().user_id &&
+          incoming().authorUid == existing().authorUid &&
+          incoming().idempotency_key == existing().idempotency_key &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'category', 'amount', 'note', 'transaction_date', 'updatedAt'
+          ]);
+        allow delete: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(txId) &&
+          isRoomMemberWithRole(roomCode) &&
+          existing().authorUid == request.auth.uid;
+      }
+
+      // Room savings goals
+      match /savings_goals/{goalId} {
+        allow get: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(goalId) &&
+          isRoomMember(roomCode);
+        allow list: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isRoomMember(roomCode) &&
+          existing().room_code == roomCode;
+        allow create: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(goalId) &&
+          isValidSavingsGoal(incoming()) &&
+          incoming().id == goalId &&
+          incoming().room_code == roomCode &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            isRoomMemberWithRole(roomCode) ||
+            (
+              existsAfter(/databases/$(database)/documents/rooms/$(roomCode)) &&
+              getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.ownerUid == request.auth.uid
+            )
+          );
+        allow update: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(goalId) &&
+          isValidSavingsGoal(incoming()) &&
+          isRoomMemberWithRole(roomCode) &&
+          incoming().id == existing().id &&
+          incoming().room_code == existing().room_code &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'target_amount', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(goalId) &&
+          isRoomMemberWithRole(roomCode);
+      }
+
+      // Room savings deposits
+      match /savings/{savingId} {
+        allow get: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(savingId) &&
+          isRoomMember(roomCode);
+        allow list: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isRoomMember(roomCode) &&
+          existing().room_code == roomCode;
+        allow create: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(savingId) &&
+          isValidSaving(incoming()) &&
+          incoming().id == savingId &&
+          incoming().room_code == roomCode &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isRoomMemberWithRole(roomCode) &&
+          incoming().user_id == getMemberRole(roomCode) &&
+          exists(/databases/$(database)/documents/rooms/$(roomCode)/savings_goals/$(incoming().goal_id));
+        allow update: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(savingId) &&
+          isValidSaving(incoming()) &&
+          isRoomMemberWithRole(roomCode) &&
+          existing().authorUid == request.auth.uid &&
+          incoming().id == existing().id &&
+          incoming().room_code == existing().room_code &&
+          incoming().goal_id == existing().goal_id &&
+          incoming().user_id == existing().user_id &&
+          incoming().authorUid == existing().authorUid &&
+          incoming().idempotency_key == existing().idempotency_key &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'note', 'updatedAt']);
+        allow delete: if isSignedIn() && isVerifiedUser() &&
+          isValidRoomCode(roomCode) &&
+          isValidId(savingId) &&
+          isRoomMemberWithRole(roomCode) &&
+          (
+            existing().authorUid == request.auth.uid ||
+            !existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/savings_goals/$(existing().goal_id))
+          );
+      }
+    }
+
+    // Signed-in user's non-PII room bookmarks
+    match /users/{uid}/room_links/{roomCode} {
+      allow get: if isOwner(uid) && isValidRoomCode(roomCode);
+      allow list: if isOwner(uid);
+      allow create: if isOwner(uid) &&
+        isValidRoomCode(roomCode) &&
+        isValidUserRoomLink(incoming()) &&
+        incoming().room_code == roomCode &&
+        incoming().joinedAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(uid) &&
+        isValidRoomCode(roomCode) &&
+        isValidUserRoomLink(incoming()) &&
+        incoming().room_code == existing().room_code &&
+        incoming().joinedAt == existing().joinedAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['room_name', 'role', 'updatedAt']);
+      allow delete: if isOwner(uid) && isValidRoomCode(roomCode);
+    }
+  }
+}

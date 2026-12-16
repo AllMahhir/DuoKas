@@ -4,11 +4,11 @@ import {
   Copy,
   Database,
   DoorOpen,
-  Download,
   FileSpreadsheet,
   FileText,
   KeyRound,
   Lock,
+  LogOut,
   Moon,
   Palette,
   Sun,
@@ -31,7 +31,6 @@ import {
   getMonthYearKey,
   MONTH_NAMES_ID,
 } from '../utils/format';
-import { SUPABASE_SCHEMA_SQL } from '../utils/schemaSql';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsRecapViewProps {
@@ -40,7 +39,9 @@ interface SettingsRecapViewProps {
   onSelectTheme: (id: ThemeId) => void;
   isDark: boolean;
   onToggleDark: () => void;
-  storageMode: 'supabase' | 'local';
+  storageMode: 'firebase' | 'local';
+  userEmail?: string | null;
+  onSignOutGoogle?: () => Promise<void>;
   roomCode: string;
   roomName: string;
   onUpdateRoomName: (name: string) => Promise<MutationResult>;
@@ -61,6 +62,8 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
   isDark,
   onToggleDark,
   storageMode,
+  userEmail,
+  onSignOutGoogle,
   roomCode,
   roomName,
   onUpdateRoomName,
@@ -98,9 +101,6 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
   const [pinNotice, setPinNotice] = useState<string | null>(null);
   const [pinError, setPinError] = useState<string | null>(null);
   const [savingPin, setSavingPin] = useState(false);
-
-  const [showSchema, setShowSchema] = useState(false);
-  const [copiedSchema, setCopiedSchema] = useState(false);
 
   React.useEffect(() => {
     setRoomNameDraft(roomName);
@@ -226,7 +226,7 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
     setCurrentPin('');
     setNewPin('');
     setConfirmPin('');
-    setPinNotice('PIN akses bersama berhasil diperbarui dengan enkripsi Argon2id.');
+    setPinNotice('PIN akses bersama berhasil diperbarui secara aman.');
   };
 
   const handleDownloadPdf = () => {
@@ -271,16 +271,6 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
       return;
     }
     setRoomNotice('Nama Room berhasil diperbarui.');
-  };
-
-  const handleCopySchema = async () => {
-    try {
-      await navigator.clipboard.writeText(SUPABASE_SCHEMA_SQL);
-      setCopiedSchema(true);
-      setTimeout(() => setCopiedSchema(false), 2000);
-    } catch {
-      // ignore clipboard errors
-    }
   };
 
   const u1Display = user1Profile?.display_name ?? 'Pengguna 1';
@@ -553,7 +543,7 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
         </div>
 
         <p className="text-[11px] text-[var(--dk-text-subtle)] leading-relaxed">
-          Menekan <strong>Keluar / Buat Room Baru</strong> tidak menghapus data Room ini di Supabase. Anda dapat kembali kapan saja melalui Lobby dengan Kode Room dan PIN.
+          Menekan <strong>Keluar / Buat Room Baru</strong> tidak menghapus data Room ini di Firebase Firestore. Anda dapat kembali kapan saja melalui Lobby dengan Kode Room dan PIN.
         </p>
       </section>
 
@@ -712,7 +702,7 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
         </section>
       </div>
 
-      {/* SECTION 3: UBAH PIN & SKEMA DATABASE SUPABASE */}
+      {/* SECTION 3: UBAH PIN & SINKRONISASI FIREBASE */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Ubah PIN */}
         <section className="dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 space-y-4">
@@ -793,58 +783,40 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
           </form>
         </section>
 
-        {/* Supabase Schema & Realtime Status */}
+        {/* Firebase Firestore Status & Account */}
         <section className="dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <Database className="w-5 h-5" style={{ color: theme.from }} />
-              <h2 className="text-base font-bold">Integrasi Database Supabase</h2>
+              <h2 className="text-base font-bold">Sinkronisasi Firebase Firestore</h2>
             </div>
-            <span className="text-xs font-semibold text-[var(--dk-text-subtle)]">
-              {storageMode === 'supabase' ? 'Terhubung (Server-Side)' : 'Mode Lokal Server'}
+            <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              {storageMode === 'firebase' ? 'Terhubung (Real-Time)' : 'Mode Lokal'}
             </span>
           </div>
 
           <p className="text-xs text-[var(--dk-text-subtle)] leading-relaxed">
-            {storageMode === 'supabase'
-              ? 'Backend terhubung ke Supabase dengan RLS terkunci ketat (tolak akses publik) pada seluruh tabel (rooms, transactions, savings_goals, savings, room_sessions, pin_rate_limits) dan fungsi transaksi atomik.'
-              : 'Atur variabel environment server-side SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY di Secrets (jangan pakai awalan VITE_) serta jalankan skema SQL agar sinkronisasi Supabase aktif.'}
+            Seluruh data Room ({roomCode}), transaksi, target tabungan, dan setoran tersinkron otomatis ke Cloud Firestore dan dilindungi aturan keamanan per-Room.
           </p>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setShowSchema((prev) => !prev)}
-              className="dk-tactile h-10 px-4 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-xs font-semibold flex items-center gap-2 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>{showSchema ? 'Sembunyikan Skema SQL' : 'Lihat Skema SQL & RLS'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopySchema}
-              className="dk-tactile h-10 px-4 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] text-xs font-semibold flex items-center gap-2 cursor-pointer"
-            >
-              {copiedSchema ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Tersalin</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Salin SQL</span>
-                </>
-              )}
-            </button>
+          <div className="p-3.5 rounded-2xl bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] text-[var(--dk-text-subtle)]">Akun Google Aktif</p>
+              <p className="text-xs font-semibold truncate mt-0.5">
+                {userEmail || 'Terverifikasi'}
+              </p>
+            </div>
+            {onSignOutGoogle && (
+              <button
+                type="button"
+                onClick={onSignOutGoogle}
+                className="dk-tactile h-9 px-3.5 rounded-xl border border-[var(--dk-border)] dk-surface hover:bg-[var(--dk-surface-hover)] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Keluar Akun Google</span>
+              </button>
+            )}
           </div>
-
-          {showSchema && (
-            <pre className="max-h-60 overflow-auto p-3.5 rounded-2xl bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] text-[11px] font-mono-num leading-relaxed">
-              {SUPABASE_SCHEMA_SQL}
-            </pre>
-          )}
         </section>
 
         <PWAInstallButton theme={theme} variant="card" />

@@ -5,19 +5,24 @@ import {
   Check,
   Copy,
   DoorOpen,
+  History,
   KeyRound,
+  LogOut,
   Plus,
   Sparkles,
   Users,
 } from 'lucide-react';
 import { CreateRoomWithSessionResult, RoomSessionTicket } from '../hooks/useDuoKasStore';
-import { GradientTheme, RoomConfig } from '../types';
+import { GradientTheme, RoomConfig, SavedRoomLink } from '../types';
 import { formatNumberInput, normalizeRoomCode, parseNumberInput } from '../utils/format';
-import { SUPABASE_SCHEMA_SQL } from '../utils/schemaSql';
 import { DuoKasLogo } from './DuoKasLogo';
 
 interface RoomLobbyProps {
   theme: GradientTheme;
+  userEmail?: string | null;
+  savedRooms?: SavedRoomLink[];
+  onOpenSavedRoom?: (roomCode: string) => Promise<CreateRoomWithSessionResult>;
+  onSignOutGoogle?: () => Promise<void>;
   onCreateRoom: (input: {
     room_name: string;
     user_1_name: string;
@@ -32,6 +37,10 @@ interface RoomLobbyProps {
 
 export const RoomLobby: React.FC<RoomLobbyProps> = ({
   theme,
+  userEmail,
+  savedRooms = [],
+  onOpenSavedRoom,
+  onSignOutGoogle,
   onCreateRoom,
   onJoinRoom,
   onEnterRoom,
@@ -57,22 +66,10 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
 
   // Shared status
   const [busy, setBusy] = useState(false);
+  const [openingSavedCode, setOpeningSavedCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [copiedSql, setCopiedSql] = useState(false);
 
   const createdRoom: RoomConfig | null = createdSession?.room ?? null;
-
-  const hasSchemaError = Boolean(
-    error &&
-      (error.toLowerCase().includes('permission') ||
-        error.toLowerCase().includes('relation') ||
-        error.toLowerCase().includes('does not exist') ||
-        error.toLowerCase().includes('column') ||
-        error.toLowerCase().includes('schema cache') ||
-        error.toLowerCase().includes('could not find') ||
-        error.toLowerCase().includes('skema database') ||
-        error.toLowerCase().includes('pgrst'))
-  );
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,7 +106,11 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
       return;
     }
 
-    setCreatedSession({ room: res.room, sessionToken: res.sessionToken });
+    setCreatedSession({
+      room: res.room,
+      sessionToken: res.sessionToken,
+      initialRole: res.initialRole ?? null,
+    });
   };
 
   const handleJoinSubmit = async (e: React.FormEvent) => {
@@ -138,7 +139,38 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
       return;
     }
 
-    await onEnterRoom({ room: res.room, sessionToken: res.sessionToken });
+    await onEnterRoom({
+      room: res.room,
+      sessionToken: res.sessionToken,
+      initialRole: res.initialRole ?? null,
+    });
+  };
+
+  const handleSavedRoomClick = async (roomCode: string) => {
+    if (!onOpenSavedRoom || busy || openingSavedCode) return;
+    setError(null);
+    setOpeningSavedCode(roomCode);
+    const res = await onOpenSavedRoom(roomCode);
+    setOpeningSavedCode(null);
+
+    if (res.ok && res.room && res.sessionToken) {
+      await onEnterRoom({
+        room: res.room,
+        sessionToken: res.sessionToken,
+        initialRole: res.initialRole ?? null,
+      });
+      return;
+    }
+
+    if (res.needsPin) {
+      setMode('join');
+      setJoinCode(roomCode);
+      setJoinPin('');
+      setError(res.error ?? 'Masukkan PIN Room untuk masuk kembali.');
+      return;
+    }
+
+    setError(res.error ?? 'Gagal membuka Room tersimpan.');
   };
 
   const handleCopyRoomCode = async (code: string) => {
@@ -148,16 +180,6 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
       window.setTimeout(() => setCopiedCode(false), 2000);
     } catch {
       // ignore clipboard errors
-    }
-  };
-
-  const handleCopySql = async () => {
-    try {
-      await navigator.clipboard.writeText(SUPABASE_SCHEMA_SQL);
-      setCopiedSql(true);
-      window.setTimeout(() => setCopiedSql(false), 2000);
-    } catch {
-      // ignore
     }
   };
 
@@ -249,6 +271,37 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
             Lobby Multi-Room — buat room baru untuk mulai dari awal, atau gabung menggunakan Kode Room &amp; PIN yang sudah ada.
           </p>
         </div>
+
+        {/* Saved rooms quick list (non-PII bookmarks from /users/{uid}/room_links) */}
+        {savedRooms.length > 0 && onOpenSavedRoom && (
+          <div className="mb-5 p-3 rounded-2xl bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--dk-text-subtle)]">
+              <History className="w-3.5 h-3.5" />
+              <span>Room yang Pernah Anda Ikuti</span>
+            </div>
+            <div className="space-y-1.5">
+              {savedRooms.slice(0, 3).map((item) => (
+                <button
+                  key={item.room_code}
+                  type="button"
+                  disabled={Boolean(openingSavedCode)}
+                  onClick={() => handleSavedRoomClick(item.room_code)}
+                  className="dk-tactile w-full px-3 py-2.5 rounded-xl border border-[var(--dk-border)] dk-surface hover:bg-[var(--dk-surface-hover)] flex items-center justify-between gap-2 text-left cursor-pointer disabled:opacity-50"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold truncate">{item.room_name}</p>
+                    <p className="text-[11px] font-mono-num text-[var(--dk-text-subtle)]">
+                      Kode: {item.room_code}
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-semibold shrink-0" style={{ color: theme.from }}>
+                    {openingSavedCode === item.room_code ? 'Membuka...' : 'Buka'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Mode Switcher: Buat Room Baru vs Gabung / Buka Room */}
         <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] mb-5">
@@ -400,24 +453,9 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
             {error && (
               <div
                 role="alert"
-                className="px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-medium space-y-2"
+                className="px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-medium"
               >
                 <p>{error}</p>
-                {hasSchemaError && (
-                  <div className="space-y-2 pt-0.5">
-                    <p className="text-[11px] opacity-90">
-                      Tabel multi-room belum terpasang di Supabase Anda. Klik tombol di bawah, lalu tempel &amp; jalankan (Run) di menu SQL Editor Supabase.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleCopySql}
-                      className="h-8 px-2.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      {copiedSql ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedSql ? 'SQL Multi-Room Tersalin!' : 'Salin SQL Multi-Room'}</span>
-                    </button>
-                  </div>
-                )}
               </div>
             )}
 
@@ -473,24 +511,9 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
             {error && (
               <div
                 role="alert"
-                className="px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-medium space-y-2"
+                className="px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-medium"
               >
                 <p>{error}</p>
-                {hasSchemaError && (
-                  <div className="space-y-2 pt-0.5">
-                    <p className="text-[11px] opacity-90">
-                      Tabel multi-room belum terpasang di Supabase Anda. Klik tombol di bawah, lalu tempel &amp; jalankan (Run) di menu SQL Editor Supabase.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleCopySql}
-                      className="h-8 px-2.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      {copiedSql ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedSql ? 'SQL Multi-Room Tersalin!' : 'Salin SQL Multi-Room'}</span>
-                    </button>
-                  </div>
-                )}
               </div>
             )}
 
@@ -504,6 +527,25 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
               <span>{busy ? 'Memeriksa Room...' : 'Masuk ke Room'}</span>
             </button>
           </form>
+        )}
+
+        {/* Signed-in Google Account Footer */}
+        {(userEmail || onSignOutGoogle) && (
+          <div className="mt-5 pt-4 border-t border-[var(--dk-border)] flex items-center justify-between gap-2 text-xs text-[var(--dk-text-subtle)]">
+            <span className="truncate">
+              Akun: <strong className="text-[var(--dk-text)]">{userEmail || 'Google'}</strong>
+            </span>
+            {onSignOutGoogle && (
+              <button
+                type="button"
+                onClick={onSignOutGoogle}
+                className="dk-tactile h-8 px-2.5 rounded-lg border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] hover:bg-[var(--dk-surface-hover)] text-[11px] font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <LogOut className="w-3 h-3" />
+                <span>Ganti Akun</span>
+              </button>
+            )}
+          </div>
         )}
       </motion.div>
     </div>

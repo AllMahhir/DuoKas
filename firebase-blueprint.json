@@ -1,0 +1,370 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "Shared DuoKas room configuration identified by a 6-character alphanumeric room_code.",
+      "type": "object",
+      "properties": {
+        "room_code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "room_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "user_1_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "user_2_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "savings_target": {
+          "type": "integer",
+          "description": "Initial shared savings target in IDR."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "room_code",
+        "room_name",
+        "user_1_name",
+        "user_2_name",
+        "ownerUid",
+        "savings_target",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PinVault": {
+      "title": "PinVault",
+      "description": "Write-only room PIN PBKDF2-SHA256 digest vault, never client-readable.",
+      "type": "object",
+      "properties": {
+        "pinDigest": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "currentPinDigest": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["pinDigest", "updatedAt"]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "Verified room membership document binding a Google UID to user_1 or user_2.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["pending", "user_1", "user_2"]
+        },
+        "joinPinDigest": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "role", "joinPinDigest", "joinedAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Income or expense record belonging to a specific room and creator.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "room_code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "user_id": {
+          "type": "string",
+          "enum": ["user_1", "user_2"]
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["income", "expense"]
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "amount": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "transaction_date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "room_code",
+        "user_id",
+        "authorUid",
+        "type",
+        "category",
+        "amount",
+        "note",
+        "transaction_date",
+        "idempotency_key",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "Shared savings target inside a room.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "room_code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "target_amount": {
+          "type": "integer"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "room_code",
+        "title",
+        "target_amount",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavingContribution": {
+      "title": "SavingContribution",
+      "description": "Savings deposit linked to a SavingsGoal inside a room.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "room_code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "goal_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "user_id": {
+          "type": "string",
+          "enum": ["user_1", "user_2"]
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "amount": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "idempotency_key": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "room_code",
+        "goal_id",
+        "user_id",
+        "authorUid",
+        "amount",
+        "note",
+        "idempotency_key",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserRoomLink": {
+      "title": "UserRoomLink",
+      "description": "Personal non-PII room bookmark owned by the signed-in Google user.",
+      "type": "object",
+      "properties": {
+        "room_code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "room_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "role": {
+          "type": "string",
+          "enum": ["pending", "user_1", "user_2"]
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["room_code", "room_name", "role", "joinedAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Room configuration document readable/updatable only by verified members."
+    },
+    "/rooms/{roomCode}/vault/{vaultId}": {
+      "schema": { "$ref": "#/entities/PinVault" },
+      "description": "Write-only PBKDF2-SHA256 PIN digest document at /rooms/{roomCode}/vault/pin."
+    },
+    "/rooms/{roomCode}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/RoomMember" },
+      "description": "Room membership and role binding verified against PinVault."
+    },
+    "/rooms/{roomCode}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Per-room income and expense transactions."
+    },
+    "/rooms/{roomCode}/savings_goals/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "Per-room shared savings targets."
+    },
+    "/rooms/{roomCode}/savings/{savingId}": {
+      "schema": { "$ref": "#/entities/SavingContribution" },
+      "description": "Per-room savings deposits linked to a valid goal."
+    },
+    "/users/{uid}/room_links/{roomCode}": {
+      "schema": { "$ref": "#/entities/UserRoomLink" },
+      "description": "Signed-in user's joined room bookmarks."
+    }
+  }
+}

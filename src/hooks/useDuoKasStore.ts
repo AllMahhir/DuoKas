@@ -1,9 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  User as FirebaseUser,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
+import {
+  Timestamp,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  OperationType,
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+} from '../firebase';
+import {
   CreateRoomResult,
   MutationResult,
   RoomConfig,
   RoomSummary,
+  SavedRoomLink,
   SavingsContribution,
   SavingsGoal,
   SyncStatus,
@@ -12,27 +42,53 @@ import {
   UserId,
   UserProfile,
 } from '../types';
+import { normalizeRoomCode } from '../utils/format';
+import { derivePinDigest } from '../utils/pinDigest';
+import { computeRoomSummary } from '../utils/summary';
 
 export interface RoomSessionTicket {
   room: RoomConfig;
   sessionToken: string;
+  initialRole?: UserId | null;
 }
 
 export interface CreateRoomWithSessionResult extends CreateRoomResult {
   sessionToken?: string;
+  initialRole?: UserId | null;
+  needsPin?: boolean;
 }
 
-interface RoomStateApiResponse {
-  ok: boolean;
-  room: RoomConfig;
-  memberRole: UserId | null;
-  transactions: Transaction[];
-  goals: SavingsGoal[];
-  contributions: SavingsContribution[];
-  summary: RoomSummary;
-  storageMode: 'supabase' | 'local';
-  error?: string;
-  code?: string;
+export interface AuthUserSummary {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  emailVerified: boolean;
+}
+
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const MAX_AMOUNT = 1_000_000_000_000;
+
+function generateRoomCode(): string {
+  const bytes = new Uint8Array(6);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 6; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += ROOM_CODE_ALPHABET[bytes[i] % ROOM_CODE_ALPHABET.length];
+  }
+  return code;
+}
+
+function createEntityId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID().replace(/-/g, '')}`;
+  }
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function createIdempotencyKey(): string {
@@ -42,217 +98,384 @@ function createIdempotencyKey(): string {
   return `dk_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
 }
 
-async function parseJsonSafe<T>(res: Response): Promise<T | null> {
-  try {
-    return (await res.json()) as T;
-  } catch {
-    return null;
+function timestampToIso(value: unknown): string {
+  if (value instanceof Timestamp) {
+    return value.toDate().toISOString();
   }
+  if (value && typeof (value as { toDate?: () => Date }).toDate === 'function') {
+    return (value as { toDate: () => Date }).toDate().toISOString();
+  }
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  if (typeof value === 'string' && value.length > 0) {
+    return value;
+  }
+  return new Date().toISOString();
+}
+
+function isFirestorePermissionError(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code ?? '';
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return (
+    code === 'permission-denied' ||
+    code === 'PERMISSION_DENIED' ||
+    msg.includes('missing or insufficient permissions') ||
+    msg.includes('permission-denied')
+  );
+}
+
+function isQuotaExceededError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return msg.includes('quota exceeded');
+}
+
+function mapFirebaseUser(u: FirebaseUser | null): AuthUserSummary | null {
+  if (!u) return null;
+  return {
+    uid: u.uid,
+    email: u.email,
+    displayName: u.displayName,
+    emailVerified: u.emailVerified,
+  };
 }
 
 export function useDuoKasStore() {
-  const [loading, setLoading] = useState(false);
-  const [storageMode, setStorageMode] = useState<'supabase' | 'local'>('local');
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
-  const [syncError, setSyncError] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authUser, setAuthUser] = useState<AuthUserSummary | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
 
-  // Server-issued Bearer session token held strictly in JS memory (never localStorage)
-  const [sessionToken, setSessionToken] = useState<string | null>(null);
-  const sessionTokenRef = useRef<string | null>(null);
-  sessionTokenRef.current = sessionToken;
+  const [loading, setLoading] = useState(true);
+  const [storageMode] = useState<'firebase' | 'local'>('firebase');
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('synced');
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [fatalError, setFatalError] = useState<Error | null>(null);
+
+  const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
+  const activeRoomCodeRef = useRef<string | null>(null);
+  activeRoomCodeRef.current = activeRoomCode;
 
   const [activeRoom, setActiveRoom] = useState<RoomConfig | null>(null);
   const [memberRole, setMemberRole] = useState<UserId | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [goals, setGoals] = useState<SavingsGoal[]>([]);
   const [contributions, setContributions] = useState<SavingsContribution[]>([]);
-  const [summary, setSummary] = useState<RoomSummary | null>(null);
+  const [savedRooms, setSavedRooms] = useState<SavedRoomLink[]>([]);
 
-  // Check backend storage mode on mount
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/health', { cache: 'no-store' })
-      .then((res) => parseJsonSafe<{ ok: boolean; mode?: 'supabase' | 'local' }>(res))
-      .then((data) => {
-        if (cancelled || !data?.mode) return;
-        setStorageMode(data.mode);
-        if (!sessionTokenRef.current) {
-          setSyncStatus(data.mode === 'supabase' ? 'synced' : 'local');
-        }
-      })
-      .catch(() => {
-        // ignore health check network error on initial load
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // Client-side rate-limit tracker for PIN verification attempts
+  const failedPinAttemptsRef = useRef<{ count: number; lockedUntil: number }>({
+    count: 0,
+    lockedUntil: 0,
+  });
+
+  if (fatalError) {
+    throw fatalError;
+  }
+
+  const triggerFatalFirestoreError = useCallback(
+    (err: unknown, operationType: OperationType, path: string | null) => {
+      try {
+        handleFirestoreError(err, operationType, path);
+      } catch (structuredErr) {
+        setFatalError(
+          structuredErr instanceof Error ? structuredErr : new Error(String(structuredErr))
+        );
+      }
+    },
+    []
+  );
 
   const clearSessionMemory = useCallback(() => {
-    setSessionToken(null);
-    sessionTokenRef.current = null;
+    setActiveRoomCode(null);
+    activeRoomCodeRef.current = null;
     setActiveRoom(null);
     setMemberRole(null);
     setTransactions([]);
     setGoals([]);
     setContributions([]);
-    setSummary(null);
     setSyncError(null);
   }, []);
 
-  const authedFetch = useCallback(
-    async (
-      url: string,
-      init: RequestInit = {},
-      tokenOverride?: string
-    ): Promise<Response> => {
-      const token = tokenOverride ?? sessionTokenRef.current;
-      const headers = new Headers(init.headers);
-      if (token) {
-        headers.set('Authorization', `Bearer ${token}`);
-      }
-      if (init.body && !headers.has('Content-Type')) {
-        headers.set('Content-Type', 'application/json');
-      }
-      return fetch(url, {
-        ...init,
-        headers,
-        cache: 'no-store',
-      });
-    },
-    []
-  );
-
-  const fetchRoomState = useCallback(
-    async (tokenOverride?: string, silent = false) => {
-      const activeToken = tokenOverride ?? sessionTokenRef.current;
-      if (!activeToken) return;
-
-      if (!silent) {
-        setLoading(true);
-      }
-      setSyncStatus('syncing');
-
-      try {
-        const res = await authedFetch('/api/rooms/state', { method: 'GET' }, activeToken);
-        const data = await parseJsonSafe<RoomStateApiResponse>(res);
-
-        if (res.status === 401) {
-          clearSessionMemory();
-          setSyncError(data?.error ?? 'Sesi berakhir. Silakan masuk kembali.');
-          setSyncStatus('error');
-          return;
-        }
-
-        if (!res.ok || !data?.ok) {
-          throw new Error(data?.error || 'Gagal memuat data room dari server.');
-        }
-
-        setStorageMode(data.storageMode);
-        setActiveRoom(data.room);
-        setMemberRole(data.memberRole);
-        setTransactions(data.transactions ?? []);
-        setGoals(data.goals ?? []);
-        setContributions(data.contributions ?? []);
-        setSummary(data.summary ?? null);
-        setSyncError(null);
-        setSyncStatus(data.storageMode === 'supabase' ? 'synced' : 'local');
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Gagal terhubung ke server.';
-        setSyncStatus('error');
-        setSyncError(msg);
-      } finally {
-        if (!silent) {
-          setLoading(false);
-        }
-      }
-    },
-    [authedFetch, clearSessionMemory]
-  );
-
-  // Authenticated SSE subscription (Authorization: Bearer header via fetch stream)
+  // 1. Auth readiness gate via onAuthStateChanged
   useEffect(() => {
-    if (!sessionToken) return;
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      (firebaseUser) => {
+        const mapped = mapFirebaseUser(firebaseUser);
+        setAuthUser(mapped);
+        setAuthReady(true);
+        setLoading(false);
 
-    const controller = new AbortController();
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-    let closed = false;
+        if (!mapped || !mapped.emailVerified) {
+          clearSessionMemory();
+          setSavedRooms([]);
+        }
+      },
+      (err) => {
+        setAuthError(err.message || 'Gagal memverifikasi status login Google.');
+        setAuthReady(true);
+        setLoading(false);
+      }
+    );
+    return unsubscribe;
+  }, [clearSessionMemory]);
 
-    const connectSse = async () => {
-      try {
-        const res = await fetch('/api/rooms/events', {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${sessionToken}`,
-            Accept: 'text/event-stream',
-          },
-          cache: 'no-store',
-          signal: controller.signal,
-        });
+  const loadSavedRooms = useCallback(async () => {
+    const uid = auth.currentUser?.uid;
+    if (!authReady || !uid || !auth.currentUser?.emailVerified) {
+      setSavedRooms([]);
+      return;
+    }
+    const path = `users/${uid}/room_links`;
+    try {
+      const q = query(collection(db, path), limit(10));
+      const snap = await getDocs(q);
+      const list: SavedRoomLink[] = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            room_code: String(data.room_code || d.id),
+            room_name: String(data.room_name || 'Room DuoKas'),
+            role: (data.role === 'user_1' || data.role === 'user_2'
+              ? data.role
+              : 'pending') as 'pending' | UserId,
+            joined_at: timestampToIso(data.joinedAt),
+            updated_at: timestampToIso(data.updatedAt),
+          };
+        })
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      setSavedRooms(list);
+    } catch (err) {
+      if (isFirestorePermissionError(err) || isQuotaExceededError(err)) {
+        triggerFatalFirestoreError(err, OperationType.LIST, path);
+      }
+    }
+  }, [authReady, triggerFatalFirestoreError]);
 
-        if (res.status === 401) {
+  useEffect(() => {
+    if (!authReady || !authUser?.uid || !authUser.emailVerified) return;
+    if (!activeRoomCode) {
+      void loadSavedRooms();
+    }
+  }, [authReady, authUser?.uid, authUser?.emailVerified, activeRoomCode, loadSavedRooms]);
+
+  // 2. Real-time Firestore room listeners (only attached when auth is ready + verified + room active)
+  useEffect(() => {
+    const uid = authUser?.uid;
+    if (!authReady || !uid || !authUser?.emailVerified || !activeRoomCode) {
+      return;
+    }
+
+    setSyncStatus('syncing');
+    const roomDocPath = `rooms/${activeRoomCode}`;
+    const memberDocPath = `rooms/${activeRoomCode}/members/${uid}`;
+    const txCollectionPath = `rooms/${activeRoomCode}/transactions`;
+    const goalsCollectionPath = `rooms/${activeRoomCode}/savings_goals`;
+    const savingsCollectionPath = `rooms/${activeRoomCode}/savings`;
+
+    let readyFlags = {
+      room: false,
+      member: false,
+      tx: false,
+      goals: false,
+      savings: false,
+    };
+
+    const markSyncedIfAllReady = () => {
+      if (
+        readyFlags.room &&
+        readyFlags.member &&
+        readyFlags.tx &&
+        readyFlags.goals &&
+        readyFlags.savings
+      ) {
+        setSyncStatus('synced');
+        setSyncError(null);
+      }
+    };
+
+    const unsubRoom = onSnapshot(
+      doc(db, 'rooms', activeRoomCode),
+      (snap) => {
+        if (!snap.exists()) {
           clearSessionMemory();
           return;
         }
+        const d = snap.data();
+        setActiveRoom({
+          room_code: String(d.room_code),
+          room_name: String(d.room_name),
+          user_1_name: String(d.user_1_name),
+          user_2_name: String(d.user_2_name),
+          has_pin: true,
+          savings_target: Number(d.savings_target || 0),
+          created_at: timestampToIso(d.createdAt),
+          updated_at: timestampToIso(d.updatedAt),
+        });
+        readyFlags.room = true;
+        markSyncedIfAllReady();
+      },
+      (err) => {
+        setSyncStatus('error');
+        triggerFatalFirestoreError(err, OperationType.GET, roomDocPath);
+      }
+    );
 
-        if (!res.ok || !res.body) {
-          throw new Error('SSE unavailable');
+    const unsubMember = onSnapshot(
+      doc(db, 'rooms', activeRoomCode, 'members', uid),
+      (snap) => {
+        if (!snap.exists()) {
+          clearSessionMemory();
+          return;
         }
-
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        while (!closed) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-
-          const blocks = buffer.split('\n\n');
-          buffer = blocks.pop() ?? '';
-          for (const block of blocks) {
-            if (block.includes('event: room_updated')) {
-              void fetchRoomState(sessionToken, true);
-            }
-          }
-        }
-      } catch {
-        // Reconnect cleanly unless aborted
+        const d = snap.data();
+        const role = d.role === 'user_1' || d.role === 'user_2' ? d.role : null;
+        setMemberRole(role);
+        readyFlags.member = true;
+        markSyncedIfAllReady();
+      },
+      (err) => {
+        setSyncStatus('error');
+        triggerFatalFirestoreError(err, OperationType.GET, memberDocPath);
       }
+    );
 
-      if (!closed && !controller.signal.aborted) {
-        reconnectTimer = setTimeout(connectSse, 4000);
+    const txQuery = query(
+      collection(db, 'rooms', activeRoomCode, 'transactions'),
+      where('room_code', '==', activeRoomCode),
+      limit(300)
+    );
+    const unsubTx = onSnapshot(
+      txQuery,
+      (snap) => {
+        const list: Transaction[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: String(data.id || d.id),
+              room_code: String(data.room_code),
+              user_id: data.user_id as UserId,
+              authorUid: typeof data.authorUid === 'string' ? data.authorUid : undefined,
+              type: data.type as TransactionType,
+              category: String(data.category),
+              amount: Number(data.amount),
+              note: String(data.note ?? ''),
+              transaction_date: String(data.transaction_date),
+              created_at: timestampToIso(data.createdAt),
+            };
+          })
+          .sort((a, b) => {
+            const byDate = b.transaction_date.localeCompare(a.transaction_date);
+            if (byDate !== 0) return byDate;
+            return b.created_at.localeCompare(a.created_at);
+          });
+        setTransactions(list);
+        readyFlags.tx = true;
+        markSyncedIfAllReady();
+      },
+      (err) => {
+        setSyncStatus('error');
+        triggerFatalFirestoreError(err, OperationType.LIST, txCollectionPath);
       }
-    };
+    );
 
-    void connectSse();
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void fetchRoomState(sessionToken, true);
+    const goalsQuery = query(
+      collection(db, 'rooms', activeRoomCode, 'savings_goals'),
+      where('room_code', '==', activeRoomCode),
+      limit(50)
+    );
+    const unsubGoals = onSnapshot(
+      goalsQuery,
+      (snap) => {
+        const list: SavingsGoal[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: String(data.id || d.id),
+              room_code: String(data.room_code),
+              title: String(data.title),
+              target_amount: Number(data.target_amount),
+              created_at: timestampToIso(data.createdAt),
+            };
+          })
+          .sort((a, b) => a.created_at.localeCompare(b.created_at));
+        setGoals(list);
+        readyFlags.goals = true;
+        markSyncedIfAllReady();
+      },
+      (err) => {
+        setSyncStatus('error');
+        triggerFatalFirestoreError(err, OperationType.LIST, goalsCollectionPath);
       }
-    };
+    );
+
+    const savingsQuery = query(
+      collection(db, 'rooms', activeRoomCode, 'savings'),
+      where('room_code', '==', activeRoomCode),
+      limit(300)
+    );
+    const unsubSavings = onSnapshot(
+      savingsQuery,
+      (snap) => {
+        const list: SavingsContribution[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: String(data.id || d.id),
+              room_code: String(data.room_code),
+              goal_id: typeof data.goal_id === 'string' ? data.goal_id : null,
+              user_id: data.user_id as UserId,
+              authorUid: typeof data.authorUid === 'string' ? data.authorUid : undefined,
+              amount: Number(data.amount),
+              note: String(data.note ?? ''),
+              created_at: timestampToIso(data.createdAt),
+            };
+          })
+          .sort((a, b) => b.created_at.localeCompare(a.created_at));
+        setContributions(list);
+        readyFlags.savings = true;
+        markSyncedIfAllReady();
+      },
+      (err) => {
+        setSyncStatus('error');
+        triggerFatalFirestoreError(err, OperationType.LIST, savingsCollectionPath);
+      }
+    );
+
     const handleOnline = () => {
-      void fetchRoomState(sessionToken, true);
+      setSyncStatus('synced');
+      setSyncError(null);
     };
     const handleOffline = () => {
       setSyncStatus('error');
-      setSyncError('Koneksi internet terputus. Data baru tidak dapat dikirim sampai koneksi pulih.');
+      setSyncError('Koneksi internet terputus. Data akan tersinkron kembali saat koneksi pulih.');
     };
 
-    document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
     return () => {
-      closed = true;
-      controller.abort();
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      document.removeEventListener('visibilitychange', handleVisibility);
+      unsubRoom();
+      unsubMember();
+      unsubTx();
+      unsubGoals();
+      unsubSavings();
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [sessionToken, clearSessionMemory, fetchRoomState]);
+  }, [
+    authReady,
+    authUser?.uid,
+    authUser?.emailVerified,
+    activeRoomCode,
+    clearSessionMemory,
+    triggerFatalFirestoreError,
+  ]);
+
+  const summary = useMemo<RoomSummary | null>(() => {
+    if (!activeRoom) return null;
+    return computeRoomSummary(transactions, goals, contributions);
+  }, [activeRoom, transactions, goals, contributions]);
 
   const profiles = useMemo<UserProfile[]>(() => {
     const updated = activeRoom?.updated_at ?? new Date().toISOString();
@@ -270,6 +493,50 @@ export function useDuoKasStore() {
     ];
   }, [activeRoom]);
 
+  const signInWithGoogle = useCallback(async (): Promise<MutationResult> => {
+    setAuthError(null);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (!cred.user.emailVerified) {
+        await signOut(auth);
+        const msg = 'Akun Google Anda belum terverifikasi emailnya.';
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      }
+      return { ok: true };
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code ?? '';
+      let msg = 'Gagal masuk dengan akun Google.';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        msg = 'Login Google dibatalkan.';
+      } else if (code === 'auth/popup-blocked') {
+        msg = 'Pop-up login Google diblokir browser. Izinkan pop-up untuk situs ini.';
+      } else if (code === 'auth/unauthorized-domain') {
+        msg = 'Domain aplikasi belum diizinkan pada Firebase Auth.';
+      } else if (code === 'auth/network-request-failed') {
+        msg = 'Gagal terhubung ke layanan login Google. Periksa koneksi internet Anda.';
+      } else if (code === 'auth/operation-not-allowed') {
+        msg = 'Metode login Google belum diaktifkan di proyek Firebase.';
+      } else if (code === 'auth/user-disabled') {
+        msg = 'Akun Google ini dinonaktifkan di Firebase Auth.';
+      } else if (code) {
+        msg = `Gagal masuk dengan akun Google (${code}).`;
+      }
+      setAuthError(msg);
+      return { ok: false, error: msg };
+    }
+  }, []);
+
+  const signOutGoogle = useCallback(async () => {
+    clearSessionMemory();
+    setSavedRooms([]);
+    try {
+      await signOut(auth);
+    } catch {
+      // ignore signOut errors
+    }
+  }, [clearSessionMemory]);
+
   const createRoom = useCallback(
     async (input: {
       room_name: string;
@@ -279,42 +546,130 @@ export function useDuoKasStore() {
       initial_goal_title?: string;
       initial_goal_target?: number;
     }): Promise<CreateRoomWithSessionResult> => {
+      const currentUser = auth.currentUser;
+      if (!currentUser || !currentUser.emailVerified) {
+        return { ok: false, error: 'Silakan masuk dengan akun Google terlebih dahulu.' };
+      }
+
+      const roomName = (input.room_name.trim() || 'Kas Berdua').slice(0, 60);
+      const user1Name = input.user_1_name.trim().slice(0, 40);
+      const user2Name = input.user_2_name.trim().slice(0, 40);
+      const pin = input.pin.trim();
+
+      if (!user1Name || !user2Name) {
+        return { ok: false, error: 'Nama Pengguna 1 dan Pengguna 2 wajib diisi.' };
+      }
+      if (!/^\d{4,6}$/.test(pin)) {
+        return { ok: false, error: 'PIN Room harus 4 hingga 6 digit angka.' };
+      }
+
+      const parsedTarget =
+        typeof input.initial_goal_target === 'number' &&
+        Number.isFinite(input.initial_goal_target) &&
+        input.initial_goal_target > 0
+          ? Math.min(MAX_AMOUNT, Math.trunc(input.initial_goal_target))
+          : 0;
+      const goalTitle = (input.initial_goal_title?.trim() || 'Tabungan Bersama').slice(0, 80);
+
       setSyncStatus('syncing');
       setSyncError(null);
-      try {
-        const res = await fetch('/api/rooms/create', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          cache: 'no-store',
-          body: JSON.stringify(input),
-        });
-        const data = await parseJsonSafe<{
-          ok: boolean;
-          room?: RoomConfig;
-          sessionToken?: string;
-          error?: string;
-        }>(res);
 
-        if (!res.ok || !data?.ok || !data.room || !data.sessionToken) {
-          setSyncStatus('error');
-          return {
-            ok: false,
-            error: data?.error ?? 'Gagal membuat Room baru.',
-          };
+      const roomCode = generateRoomCode();
+      const uid = currentUser.uid;
+      const batchPath = `rooms/${roomCode}`;
+
+      try {
+        const pinDigest = await derivePinDigest(roomCode, pin);
+        const batch = writeBatch(db);
+
+        batch.set(doc(db, 'rooms', roomCode), {
+          room_code: roomCode,
+          room_name: roomName,
+          user_1_name: user1Name,
+          user_2_name: user2Name,
+          ownerUid: uid,
+          savings_target: parsedTarget,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        batch.set(doc(db, 'rooms', roomCode, 'vault', 'pin'), {
+          pinDigest,
+          updatedAt: serverTimestamp(),
+        });
+
+        batch.set(doc(db, 'rooms', roomCode, 'members', uid), {
+          uid,
+          role: 'pending',
+          joinPinDigest: pinDigest,
+          joinedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        if (parsedTarget > 0) {
+          const goalId = createEntityId('goal');
+          batch.set(doc(db, 'rooms', roomCode, 'savings_goals', goalId), {
+            id: goalId,
+            room_code: roomCode,
+            title: goalTitle,
+            target_amount: parsedTarget,
+            createdByUid: uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
         }
 
-        setSyncStatus(storageMode === 'supabase' ? 'synced' : 'local');
+        batch.set(doc(db, 'users', uid, 'room_links', roomCode), {
+          room_code: roomCode,
+          room_name: roomName,
+          role: 'pending',
+          joinedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        await batch.commit();
+
+        const nowIso = new Date().toISOString();
+        const createdRoom: RoomConfig = {
+          room_code: roomCode,
+          room_name: roomName,
+          user_1_name: user1Name,
+          user_2_name: user2Name,
+          has_pin: true,
+          savings_target: parsedTarget,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+
+        setSyncStatus('synced');
         return {
           ok: true,
-          room: data.room,
-          sessionToken: data.sessionToken,
+          room: createdRoom,
+          sessionToken: roomCode,
         };
-      } catch {
+      } catch (err) {
         setSyncStatus('error');
-        return { ok: false, error: 'Gagal menghubungi server saat membuat Room.' };
+        if (isQuotaExceededError(err)) {
+          return {
+            ok: false,
+            error: 'Kuota harian Firestore tercapai. Silakan coba lagi besok.',
+          };
+        }
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.CREATE, batchPath);
+          return {
+            ok: false,
+            error: 'Izin pembuatan Room ditolak oleh aturan keamanan Firestore.',
+          };
+        }
+        return {
+          ok: false,
+          error:
+            err instanceof Error ? err.message : 'Gagal membuat Room baru di Firestore.',
+        };
       }
     },
-    [storageMode]
+    [triggerFatalFirestoreError]
   );
 
   const joinRoom = useCallback(
@@ -322,183 +677,364 @@ export function useDuoKasStore() {
       room_code: string;
       pin: string;
     }): Promise<CreateRoomWithSessionResult> => {
+      const currentUser = auth.currentUser;
+      if (!currentUser || !currentUser.emailVerified) {
+        return { ok: false, error: 'Silakan masuk dengan akun Google terlebih dahulu.' };
+      }
+
+      const now = Date.now();
+      if (failedPinAttemptsRef.current.lockedUntil > now) {
+        const waitSec = Math.ceil((failedPinAttemptsRef.current.lockedUntil - now) / 1000);
+        return {
+          ok: false,
+          error: `Terlalu banyak percobaan PIN gagal. Tunggu ${waitSec} detik sebelum mencoba lagi.`,
+        };
+      }
+
+      const roomCode = normalizeRoomCode(input.room_code);
+      const pin = input.pin.trim();
+      if (!/^[A-Z0-9]{6}$/.test(roomCode)) {
+        return { ok: false, error: 'Kode Room harus 6 karakter huruf/angka.' };
+      }
+      if (!/^\d{4,6}$/.test(pin)) {
+        return { ok: false, error: 'PIN Room harus 4 hingga 6 digit angka.' };
+      }
+
       setSyncStatus('syncing');
       setSyncError(null);
-      try {
-        const res = await fetch('/api/rooms/join', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          cache: 'no-store',
-          body: JSON.stringify(input),
-        });
-        const data = await parseJsonSafe<{
-          ok: boolean;
-          room?: RoomConfig;
-          sessionToken?: string;
-          error?: string;
-        }>(res);
+      const uid = currentUser.uid;
+      const memberRef = doc(db, 'rooms', roomCode, 'members', uid);
 
-        if (!res.ok || !data?.ok || !data.room || !data.sessionToken) {
-          setSyncStatus(res.status >= 500 ? 'error' : storageMode === 'supabase' ? 'synced' : 'local');
-          return {
-            ok: false,
-            error: data?.error ?? 'Kode Room atau PIN tidak valid.',
-          };
+      try {
+        const pinDigest = await derivePinDigest(roomCode, pin);
+        const existingMemberSnap = await getDoc(memberRef);
+
+        if (existingMemberSnap.exists()) {
+          await updateDoc(memberRef, {
+            joinPinDigest: pinDigest,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(memberRef, {
+            uid,
+            role: 'pending',
+            joinPinDigest: pinDigest,
+            joinedAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
         }
 
-        setSyncStatus(storageMode === 'supabase' ? 'synced' : 'local');
+        const roomSnap = await getDoc(doc(db, 'rooms', roomCode));
+        if (!roomSnap.exists()) {
+          setSyncStatus('error');
+          return { ok: false, error: 'Room tidak ditemukan.' };
+        }
+
+        const d = roomSnap.data();
+        const roleData = existingMemberSnap.exists() ? existingMemberSnap.data().role : 'pending';
+        const resolvedRole: 'pending' | UserId =
+          roleData === 'user_1' || roleData === 'user_2' ? roleData : 'pending';
+
+        const linkRef = doc(db, 'users', uid, 'room_links', roomCode);
+        const existingLinkSnap = await getDoc(linkRef);
+        if (existingLinkSnap.exists()) {
+          await updateDoc(linkRef, {
+            room_name: String(d.room_name),
+            role: resolvedRole,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(linkRef, {
+            room_code: roomCode,
+            room_name: String(d.room_name),
+            role: resolvedRole,
+            joinedAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        failedPinAttemptsRef.current = { count: 0, lockedUntil: 0 };
+
+        const room: RoomConfig = {
+          room_code: String(d.room_code),
+          room_name: String(d.room_name),
+          user_1_name: String(d.user_1_name),
+          user_2_name: String(d.user_2_name),
+          has_pin: true,
+          savings_target: Number(d.savings_target || 0),
+          created_at: timestampToIso(d.createdAt),
+          updated_at: timestampToIso(d.updatedAt),
+        };
+
+        setSyncStatus('synced');
         return {
           ok: true,
-          room: data.room,
-          sessionToken: data.sessionToken,
+          room,
+          sessionToken: roomCode,
+          initialRole: resolvedRole === 'pending' ? null : resolvedRole,
         };
-      } catch {
-        setSyncStatus('error');
-        return { ok: false, error: 'Gagal menghubungi server saat memeriksa Room.' };
+      } catch (err) {
+        setSyncStatus('synced');
+        if (isFirestorePermissionError(err)) {
+          const nextCount = failedPinAttemptsRef.current.count + 1;
+          const lockMs =
+            nextCount >= 5 ? Math.min(60_000, 15_000 * Math.pow(2, nextCount - 5)) : 0;
+          failedPinAttemptsRef.current = {
+            count: nextCount,
+            lockedUntil: lockMs > 0 ? Date.now() + lockMs : 0,
+          };
+          return {
+            ok: false,
+            error: 'Kode Room tidak ditemukan atau PIN akses salah.',
+          };
+        }
+        if (isQuotaExceededError(err)) {
+          return {
+            ok: false,
+            error: 'Kuota harian Firestore tercapai. Silakan coba lagi besok.',
+          };
+        }
+        return {
+          ok: false,
+          error:
+            err instanceof Error ? err.message : 'Gagal memeriksa Kode Room & PIN di Firestore.',
+        };
       }
     },
-    [storageMode]
+    []
   );
 
-  const activateSession = useCallback(
-    async (ticket: RoomSessionTicket) => {
-      setSessionToken(ticket.sessionToken);
-      sessionTokenRef.current = ticket.sessionToken;
-      setActiveRoom(ticket.room);
-      setMemberRole(null);
-      await fetchRoomState(ticket.sessionToken, false);
+  const openSavedRoom = useCallback(
+    async (rawRoomCode: string): Promise<CreateRoomWithSessionResult> => {
+      const currentUser = auth.currentUser;
+      if (!currentUser || !currentUser.emailVerified) {
+        return { ok: false, error: 'Silakan masuk dengan akun Google terlebih dahulu.' };
+      }
+
+      const roomCode = normalizeRoomCode(rawRoomCode);
+      const uid = currentUser.uid;
+      try {
+        const memberSnap = await getDoc(doc(db, 'rooms', roomCode, 'members', uid));
+        if (!memberSnap.exists()) {
+          return {
+            ok: false,
+            needsPin: true,
+            error: 'Masukkan PIN Room untuk membuka kembali room ini.',
+          };
+        }
+        const roomSnap = await getDoc(doc(db, 'rooms', roomCode));
+        if (!roomSnap.exists()) {
+          return { ok: false, error: 'Room tidak ditemukan.' };
+        }
+        const d = roomSnap.data();
+        const roleData = memberSnap.data().role;
+        const resolvedRole: UserId | null =
+          roleData === 'user_1' || roleData === 'user_2' ? roleData : null;
+        const room: RoomConfig = {
+          room_code: String(d.room_code),
+          room_name: String(d.room_name),
+          user_1_name: String(d.user_1_name),
+          user_2_name: String(d.user_2_name),
+          has_pin: true,
+          savings_target: Number(d.savings_target || 0),
+          created_at: timestampToIso(d.createdAt),
+          updated_at: timestampToIso(d.updatedAt),
+        };
+        return { ok: true, room, sessionToken: roomCode, initialRole: resolvedRole };
+      } catch (err) {
+        if (isFirestorePermissionError(err)) {
+          return {
+            ok: false,
+            needsPin: true,
+            error: 'PIN Room berubah atau akses perlu diverifikasi ulang. Masukkan PIN Room.',
+          };
+        }
+        return {
+          ok: false,
+          error: 'Gagal membuka Room tersimpan.',
+        };
+      }
     },
-    [fetchRoomState]
+    []
   );
+
+  const activateSession = useCallback(async (ticket: RoomSessionTicket) => {
+    const normalized = normalizeRoomCode(ticket.room.room_code || ticket.sessionToken);
+    setActiveRoom(ticket.room);
+    setMemberRole(ticket.initialRole ?? null);
+    setActiveRoomCode(normalized);
+    activeRoomCodeRef.current = normalized;
+  }, []);
 
   const selectMemberRole = useCallback(
     async (role: UserId): Promise<MutationResult> => {
-      if (!sessionTokenRef.current) {
-        return { ok: false, error: 'Sesi belum aktif.' };
+      const uid = auth.currentUser?.uid;
+      const roomCode = activeRoomCodeRef.current;
+      if (!uid || !roomCode) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
       }
+      const memberPath = `rooms/${roomCode}/members/${uid}`;
       try {
-        const res = await authedFetch('/api/rooms/select-role', {
-          method: 'POST',
-          body: JSON.stringify({ role }),
+        await updateDoc(doc(db, 'rooms', roomCode, 'members', uid), {
+          role,
+          updatedAt: serverTimestamp(),
         });
-        const data = await parseJsonSafe<{ ok: boolean; memberRole?: UserId; error?: string }>(res);
-        if (res.status === 401) {
-          clearSessionMemory();
-          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+
+        try {
+          await updateDoc(doc(db, 'users', uid, 'room_links', roomCode), {
+            role,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // room_links bookmark update is non-critical
         }
-        if (!res.ok || !data?.ok || !data.memberRole) {
-          return { ok: false, error: data?.error ?? 'Gagal mengunci identitas pengguna.' };
-        }
-        setMemberRole(data.memberRole);
-        await fetchRoomState(sessionTokenRef.current, true);
+
+        setMemberRole(role);
         return { ok: true };
-      } catch {
-        return { ok: false, error: 'Gagal mengunci identitas ke server.' };
+      } catch (err) {
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.UPDATE, memberPath);
+        }
+        return {
+          ok: false,
+          error: 'Gagal mengunci identitas pengguna di Firestore.',
+        };
       }
     },
-    [authedFetch, clearSessionMemory, fetchRoomState]
+    [triggerFatalFirestoreError]
   );
 
   const logout = useCallback(async () => {
-    const token = sessionTokenRef.current;
+    const prevRoomCode = activeRoomCodeRef.current;
+    const uid = auth.currentUser?.uid;
+
+    // Detach live room listeners first before deleting membership document
     clearSessionMemory();
-    if (!token) return;
-    try {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        cache: 'no-store',
-      });
-    } catch {
-      // session already cleared locally; server TTL also expires token
+
+    if (prevRoomCode && uid) {
+      try {
+        await deleteDoc(doc(db, 'rooms', prevRoomCode, 'members', uid));
+      } catch {
+        // Ignore if membership was already cleared
+      }
     }
-  }, [clearSessionMemory]);
+    void loadSavedRooms();
+  }, [clearSessionMemory, loadSavedRooms]);
 
   const updatePin = useCallback(
     async (currentPin: string, newPin: string): Promise<MutationResult> => {
+      const uid = auth.currentUser?.uid;
+      const roomCode = activeRoomCodeRef.current;
+      if (!uid || !roomCode) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      if (!/^\d{4,6}$/.test(currentPin.trim()) || !/^\d{4,6}$/.test(newPin.trim())) {
+        return { ok: false, error: 'PIN harus berupa 4 hingga 6 digit angka.' };
+      }
+
       setSyncStatus('syncing');
       setSyncError(null);
       try {
-        const res = await authedFetch('/api/rooms/pin', {
-          method: 'PATCH',
-          body: JSON.stringify({ current_pin: currentPin, new_pin: newPin }),
+        const [currentPinDigest, nextPinDigest] = await Promise.all([
+          derivePinDigest(roomCode, currentPin),
+          derivePinDigest(roomCode, newPin),
+        ]);
+
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'rooms', roomCode, 'vault', 'pin'), {
+          pinDigest: nextPinDigest,
+          currentPinDigest,
+          updatedAt: serverTimestamp(),
         });
-        const data = await parseJsonSafe<{ ok: boolean; room?: RoomConfig; error?: string }>(res);
-        if (res.status === 401 && !data?.error?.toLowerCase().includes('pin saat ini')) {
-          clearSessionMemory();
-          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
-        }
-        if (!res.ok || !data?.ok || !data.room) {
-          setSyncStatus('error');
-          return { ok: false, error: data?.error ?? 'Gagal memperbarui PIN.' };
-        }
-        setActiveRoom(data.room);
-        setSyncStatus(storageMode === 'supabase' ? 'synced' : 'local');
+        batch.update(doc(db, 'rooms', roomCode, 'members', uid), {
+          joinPinDigest: nextPinDigest,
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+
+        setSyncStatus('synced');
         return { ok: true };
-      } catch {
-        setSyncStatus('error');
-        return { ok: false, error: 'Gagal menghubungi server saat mengubah PIN.' };
+      } catch (err) {
+        setSyncStatus('synced');
+        if (isFirestorePermissionError(err)) {
+          return { ok: false, error: 'PIN Room saat ini salah.' };
+        }
+        return { ok: false, error: 'Gagal memperbarui PIN Room.' };
       }
     },
-    [authedFetch, clearSessionMemory, storageMode]
+    []
   );
 
   const updateRoomName = useCallback(
     async (roomName: string): Promise<MutationResult> => {
+      const roomCode = activeRoomCodeRef.current;
+      const uid = auth.currentUser?.uid;
+      if (!roomCode || !uid) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      const trimmed = roomName.trim().slice(0, 60);
+      if (!trimmed) {
+        return { ok: false, error: 'Nama Room tidak boleh kosong.' };
+      }
+
       setSyncStatus('syncing');
-      setSyncError(null);
+      const roomPath = `rooms/${roomCode}`;
       try {
-        const res = await authedFetch('/api/rooms/name', {
-          method: 'PATCH',
-          body: JSON.stringify({ room_name: roomName }),
+        await updateDoc(doc(db, 'rooms', roomCode), {
+          room_name: trimmed,
+          updatedAt: serverTimestamp(),
         });
-        const data = await parseJsonSafe<{ ok: boolean; room?: RoomConfig; error?: string }>(res);
-        if (res.status === 401) {
-          clearSessionMemory();
-          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+        try {
+          await updateDoc(doc(db, 'users', uid, 'room_links', roomCode), {
+            room_name: trimmed,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // non-critical bookmark sync
         }
-        if (!res.ok || !data?.ok || !data.room) {
-          setSyncStatus('error');
-          return { ok: false, error: data?.error ?? 'Gagal memperbarui nama Room.' };
-        }
-        setActiveRoom(data.room);
-        setSyncStatus(storageMode === 'supabase' ? 'synced' : 'local');
+        setSyncStatus('synced');
         return { ok: true };
-      } catch {
+      } catch (err) {
         setSyncStatus('error');
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.UPDATE, roomPath);
+        }
         return { ok: false, error: 'Gagal memperbarui nama Room.' };
       }
     },
-    [authedFetch, clearSessionMemory, storageMode]
+    [triggerFatalFirestoreError]
   );
 
   const updateUserProfile = useCallback(
     async (_userId: UserId, displayName: string): Promise<MutationResult> => {
+      const roomCode = activeRoomCodeRef.current;
+      if (!roomCode || !memberRole) {
+        return { ok: false, error: 'Identitas pengguna belum dikunci.' };
+      }
+      const trimmed = displayName.trim().slice(0, 40);
+      if (!trimmed) {
+        return { ok: false, error: 'Nama tampilan tidak boleh kosong.' };
+      }
+
       setSyncStatus('syncing');
-      setSyncError(null);
+      const roomPath = `rooms/${roomCode}`;
+      const field = memberRole === 'user_1' ? 'user_1_name' : 'user_2_name';
       try {
-        const res = await authedFetch('/api/rooms/profile', {
-          method: 'PATCH',
-          body: JSON.stringify({ display_name: displayName }),
+        await updateDoc(doc(db, 'rooms', roomCode), {
+          [field]: trimmed,
+          updatedAt: serverTimestamp(),
         });
-        const data = await parseJsonSafe<{ ok: boolean; room?: RoomConfig; error?: string }>(res);
-        if (res.status === 401) {
-          clearSessionMemory();
-          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
-        }
-        if (!res.ok || !data?.ok || !data.room) {
-          setSyncStatus('error');
-          return { ok: false, error: data?.error ?? 'Gagal memperbarui nama profil.' };
-        }
-        setActiveRoom(data.room);
-        setSyncStatus(storageMode === 'supabase' ? 'synced' : 'local');
+        setSyncStatus('synced');
         return { ok: true };
-      } catch {
+      } catch (err) {
         setSyncStatus('error');
-        return { ok: false, error: 'Gagal memperbarui nama pengguna.' };
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.UPDATE, roomPath);
+        }
+        return { ok: false, error: 'Gagal memperbarui nama profil.' };
       }
     },
-    [authedFetch, clearSessionMemory, storageMode]
+    [memberRole, triggerFatalFirestoreError]
   );
 
   const addTransaction = useCallback(
@@ -510,40 +1046,55 @@ export function useDuoKasStore() {
       note: string;
       transaction_date: string;
     }): Promise<MutationResult> => {
+      const uid = auth.currentUser?.uid;
+      const roomCode = activeRoomCodeRef.current;
+      if (!uid || !roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+
+      const amount = Math.trunc(input.amount);
+      if (!Number.isFinite(amount) || amount < 1 || amount > MAX_AMOUNT) {
+        return { ok: false, error: 'Nominal transaksi tidak valid.' };
+      }
+      const category = input.category.trim().slice(0, 60);
+      if (!category) {
+        return { ok: false, error: 'Kategori wajib dipilih.' };
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(input.transaction_date)) {
+        return { ok: false, error: 'Format tanggal tidak valid.' };
+      }
+
+      const txId = createEntityId('tx');
+      const txPath = `rooms/${roomCode}/transactions/${txId}`;
       setSyncStatus('syncing');
       setSyncError(null);
-      const idempotencyKey = createIdempotencyKey();
+
       try {
-        const res = await authedFetch('/api/transactions', {
-          method: 'POST',
-          headers: { 'Idempotency-Key': idempotencyKey },
-          body: JSON.stringify({
-            type: input.type,
-            category: input.category,
-            amount: input.amount,
-            note: input.note,
-            transaction_date: input.transaction_date,
-          }),
+        await setDoc(doc(db, 'rooms', roomCode, 'transactions', txId), {
+          id: txId,
+          room_code: roomCode,
+          user_id: memberRole,
+          authorUid: uid,
+          type: input.type,
+          category,
+          amount,
+          note: input.note.trim().slice(0, 200),
+          transaction_date: input.transaction_date,
+          idempotency_key: createIdempotencyKey().slice(0, 100),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
         });
-        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
-        if (res.status === 401) {
-          clearSessionMemory();
-          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
-        }
-        if (!res.ok || !data?.ok) {
-          setSyncStatus('error');
-          const msg = data?.error ?? 'Gagal menyimpan transaksi.';
-          setSyncError(msg);
-          return { ok: false, error: msg };
-        }
-        await fetchRoomState(undefined, true);
+        setSyncStatus('synced');
         return { ok: true };
-      } catch {
+      } catch (err) {
         setSyncStatus('error');
-        return { ok: false, error: 'Gagal menghubungi server saat menyimpan transaksi.' };
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.CREATE, txPath);
+        }
+        return { ok: false, error: 'Gagal menyimpan transaksi ke Firestore.' };
       }
     },
-    [authedFetch, clearSessionMemory, fetchRoomState]
+    [memberRole, triggerFatalFirestoreError]
   );
 
   const updateTransaction = useCallback(
@@ -558,96 +1109,122 @@ export function useDuoKasStore() {
         transaction_date: string;
       }
     ): Promise<MutationResult> => {
+      const roomCode = activeRoomCodeRef.current;
+      if (!roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      const amount = Math.trunc(input.amount);
+      if (!Number.isFinite(amount) || amount < 1 || amount > MAX_AMOUNT) {
+        return { ok: false, error: 'Nominal transaksi tidak valid.' };
+      }
+      const category = input.category.trim().slice(0, 60);
+      if (!category) {
+        return { ok: false, error: 'Kategori wajib dipilih.' };
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(input.transaction_date)) {
+        return { ok: false, error: 'Format tanggal tidak valid.' };
+      }
+
+      const txPath = `rooms/${roomCode}/transactions/${id}`;
       setSyncStatus('syncing');
       setSyncError(null);
       try {
-        const res = await authedFetch(`/api/transactions/${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            type: input.type,
-            category: input.category,
-            amount: input.amount,
-            note: input.note,
-            transaction_date: input.transaction_date,
-          }),
+        await updateDoc(doc(db, 'rooms', roomCode, 'transactions', id), {
+          type: input.type,
+          category,
+          amount,
+          note: input.note.trim().slice(0, 200),
+          transaction_date: input.transaction_date,
+          updatedAt: serverTimestamp(),
         });
-        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
-        if (res.status === 401) {
-          clearSessionMemory();
-          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
-        }
-        if (!res.ok || !data?.ok) {
-          setSyncStatus('error');
-          const msg = data?.error ?? 'Gagal memperbarui transaksi.';
-          setSyncError(msg);
-          return { ok: false, error: msg };
-        }
-        await fetchRoomState(undefined, true);
+        setSyncStatus('synced');
         return { ok: true };
-      } catch {
+      } catch (err) {
         setSyncStatus('error');
-        return { ok: false, error: 'Gagal menghubungi server saat memperbarui transaksi.' };
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.UPDATE, txPath);
+          return {
+            ok: false,
+            error: 'Anda hanya dapat mengedit transaksi yang Anda buat sendiri.',
+          };
+        }
+        return { ok: false, error: 'Gagal memperbarui transaksi.' };
       }
     },
-    [authedFetch, clearSessionMemory, fetchRoomState]
+    [memberRole, triggerFatalFirestoreError]
   );
 
   const deleteTransaction = useCallback(
-    async (id: string, confirmText = 'hapus'): Promise<MutationResult> => {
+    async (id: string, confirmText = ''): Promise<MutationResult> => {
+      if (confirmText.trim().toLowerCase() !== 'hapus') {
+        return { ok: false, error: 'Ketik kata "hapus" untuk mengonfirmasi.' };
+      }
+      const roomCode = activeRoomCodeRef.current;
+      if (!roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      const txPath = `rooms/${roomCode}/transactions/${id}`;
       setSyncStatus('syncing');
       setSyncError(null);
       try {
-        const res = await authedFetch(`/api/transactions/${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-          body: JSON.stringify({ confirmText }),
-        });
-        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
-        if (res.status === 401) {
-          clearSessionMemory();
-          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
-        }
-        if (!res.ok || !data?.ok) {
-          setSyncStatus('error');
-          const msg = data?.error ?? 'Gagal menghapus transaksi.';
-          setSyncError(msg);
-          return { ok: false, error: msg };
-        }
-        await fetchRoomState(undefined, true);
+        await deleteDoc(doc(db, 'rooms', roomCode, 'transactions', id));
+        setSyncStatus('synced');
         return { ok: true };
-      } catch {
+      } catch (err) {
         setSyncStatus('error');
-        return { ok: false, error: 'Gagal menghubungi server saat menghapus transaksi.' };
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.DELETE, txPath);
+          return {
+            ok: false,
+            error: 'Anda hanya dapat menghapus transaksi yang Anda buat sendiri.',
+          };
+        }
+        return { ok: false, error: 'Gagal menghapus transaksi.' };
       }
     },
-    [authedFetch, clearSessionMemory, fetchRoomState]
+    [memberRole, triggerFatalFirestoreError]
   );
 
   const addSavingsGoal = useCallback(
     async (input: { title: string; target_amount: number }): Promise<MutationResult> => {
+      const uid = auth.currentUser?.uid;
+      const roomCode = activeRoomCodeRef.current;
+      if (!uid || !roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      const title = input.title.trim().slice(0, 80);
+      const targetAmount = Math.trunc(input.target_amount);
+      if (!title) {
+        return { ok: false, error: 'Nama target wajib diisi.' };
+      }
+      if (!Number.isFinite(targetAmount) || targetAmount < 1 || targetAmount > MAX_AMOUNT) {
+        return { ok: false, error: 'Nominal target tidak valid.' };
+      }
+
+      const goalId = createEntityId('goal');
+      const goalPath = `rooms/${roomCode}/savings_goals/${goalId}`;
       setSyncStatus('syncing');
-      setSyncError(null);
       try {
-        const res = await authedFetch('/api/goals', {
-          method: 'POST',
-          body: JSON.stringify(input),
+        await setDoc(doc(db, 'rooms', roomCode, 'savings_goals', goalId), {
+          id: goalId,
+          room_code: roomCode,
+          title,
+          target_amount: targetAmount,
+          createdByUid: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
         });
-        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
-        if (res.status === 401) {
-          clearSessionMemory();
-          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
-        }
-        if (!res.ok || !data?.ok) {
-          setSyncStatus('error');
-          return { ok: false, error: data?.error ?? 'Gagal membuat target tabungan.' };
-        }
-        await fetchRoomState(undefined, true);
+        setSyncStatus('synced');
         return { ok: true };
-      } catch {
+      } catch (err) {
         setSyncStatus('error');
-        return { ok: false, error: 'Gagal menghubungi server saat membuat target.' };
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.CREATE, goalPath);
+        }
+        return { ok: false, error: 'Gagal membuat target tabungan.' };
       }
     },
-    [authedFetch, clearSessionMemory, fetchRoomState]
+    [memberRole, triggerFatalFirestoreError]
   );
 
   const updateSavingsGoal = useCallback(
@@ -655,58 +1232,78 @@ export function useDuoKasStore() {
       id: string,
       input: { title: string; target_amount: number }
     ): Promise<MutationResult> => {
+      const roomCode = activeRoomCodeRef.current;
+      if (!roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      const title = input.title.trim().slice(0, 80);
+      const targetAmount = Math.trunc(input.target_amount);
+      if (!title) {
+        return { ok: false, error: 'Nama target wajib diisi.' };
+      }
+      if (!Number.isFinite(targetAmount) || targetAmount < 1 || targetAmount > MAX_AMOUNT) {
+        return { ok: false, error: 'Nominal target tidak valid.' };
+      }
+
+      const goalPath = `rooms/${roomCode}/savings_goals/${id}`;
       setSyncStatus('syncing');
-      setSyncError(null);
       try {
-        const res = await authedFetch(`/api/goals/${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          body: JSON.stringify(input),
+        await updateDoc(doc(db, 'rooms', roomCode, 'savings_goals', id), {
+          title,
+          target_amount: targetAmount,
+          updatedAt: serverTimestamp(),
         });
-        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
-        if (res.status === 401) {
-          clearSessionMemory();
-          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
-        }
-        if (!res.ok || !data?.ok) {
-          setSyncStatus('error');
-          return { ok: false, error: data?.error ?? 'Gagal memperbarui target tabungan.' };
-        }
-        await fetchRoomState(undefined, true);
+        setSyncStatus('synced');
         return { ok: true };
-      } catch {
+      } catch (err) {
         setSyncStatus('error');
-        return { ok: false, error: 'Gagal menghubungi server saat memperbarui target.' };
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.UPDATE, goalPath);
+        }
+        return { ok: false, error: 'Gagal memperbarui target tabungan.' };
       }
     },
-    [authedFetch, clearSessionMemory, fetchRoomState]
+    [memberRole, triggerFatalFirestoreError]
   );
 
   const deleteSavingsGoal = useCallback(
-    async (id: string, confirmText = 'hapus'): Promise<MutationResult> => {
+    async (id: string, confirmText = ''): Promise<MutationResult> => {
+      if (confirmText.trim().toLowerCase() !== 'hapus') {
+        return { ok: false, error: 'Ketik kata "hapus" untuk mengonfirmasi.' };
+      }
+      const roomCode = activeRoomCodeRef.current;
+      if (!roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      const goalPath = `rooms/${roomCode}/savings_goals/${id}`;
       setSyncStatus('syncing');
-      setSyncError(null);
       try {
-        const res = await authedFetch(`/api/goals/${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-          body: JSON.stringify({ confirmText }),
-        });
-        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
-        if (res.status === 401) {
-          clearSessionMemory();
-          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
+        const savingsSnap = await getDocs(
+          query(
+            collection(db, 'rooms', roomCode, 'savings'),
+            where('room_code', '==', roomCode),
+            limit(300)
+          )
+        );
+        const batch = writeBatch(db);
+        batch.delete(doc(db, 'rooms', roomCode, 'savings_goals', id));
+        for (const sDoc of savingsSnap.docs) {
+          if (sDoc.data().goal_id === id) {
+            batch.delete(sDoc.ref);
+          }
         }
-        if (!res.ok || !data?.ok) {
-          setSyncStatus('error');
-          return { ok: false, error: data?.error ?? 'Gagal menghapus target tabungan.' };
-        }
-        await fetchRoomState(undefined, true);
+        await batch.commit();
+        setSyncStatus('synced');
         return { ok: true };
-      } catch {
+      } catch (err) {
         setSyncStatus('error');
-        return { ok: false, error: 'Gagal menghubungi server saat menghapus target.' };
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.DELETE, goalPath);
+        }
+        return { ok: false, error: 'Gagal menghapus target tabungan.' };
       }
     },
-    [authedFetch, clearSessionMemory, fetchRoomState]
+    [memberRole, triggerFatalFirestoreError]
   );
 
   const addContribution = useCallback(
@@ -716,36 +1313,46 @@ export function useDuoKasStore() {
       amount: number;
       note: string;
     }): Promise<MutationResult> => {
+      const uid = auth.currentUser?.uid;
+      const roomCode = activeRoomCodeRef.current;
+      if (!uid || !roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      const amount = Math.trunc(input.amount);
+      if (!Number.isFinite(amount) || amount < 1 || amount > MAX_AMOUNT) {
+        return { ok: false, error: 'Nominal setoran tidak valid.' };
+      }
+      if (!input.goal_id) {
+        return { ok: false, error: 'Target tabungan wajib dipilih.' };
+      }
+
+      const savingId = createEntityId('sav');
+      const savingPath = `rooms/${roomCode}/savings/${savingId}`;
       setSyncStatus('syncing');
-      setSyncError(null);
-      const idempotencyKey = createIdempotencyKey();
       try {
-        const res = await authedFetch('/api/savings', {
-          method: 'POST',
-          headers: { 'Idempotency-Key': idempotencyKey },
-          body: JSON.stringify({
-            goal_id: input.goal_id,
-            amount: input.amount,
-            note: input.note,
-          }),
+        await setDoc(doc(db, 'rooms', roomCode, 'savings', savingId), {
+          id: savingId,
+          room_code: roomCode,
+          goal_id: input.goal_id,
+          user_id: memberRole,
+          authorUid: uid,
+          amount,
+          note: input.note.trim().slice(0, 200),
+          idempotency_key: createIdempotencyKey().slice(0, 100),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
         });
-        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
-        if (res.status === 401) {
-          clearSessionMemory();
-          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
-        }
-        if (!res.ok || !data?.ok) {
-          setSyncStatus('error');
-          return { ok: false, error: data?.error ?? 'Gagal menyimpan setoran tabungan.' };
-        }
-        await fetchRoomState(undefined, true);
+        setSyncStatus('synced');
         return { ok: true };
-      } catch {
+      } catch (err) {
         setSyncStatus('error');
-        return { ok: false, error: 'Gagal menghubungi server saat menyimpan setoran.' };
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.CREATE, savingPath);
+        }
+        return { ok: false, error: 'Gagal menyimpan setoran tabungan.' };
       }
     },
-    [authedFetch, clearSessionMemory, fetchRoomState]
+    [memberRole, triggerFatalFirestoreError]
   );
 
   const updateContribution = useCallback(
@@ -753,73 +1360,113 @@ export function useDuoKasStore() {
       id: string,
       input: { user_id: UserId; amount: number; note: string }
     ): Promise<MutationResult> => {
+      const roomCode = activeRoomCodeRef.current;
+      if (!roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+      const amount = Math.trunc(input.amount);
+      if (!Number.isFinite(amount) || amount < 1 || amount > MAX_AMOUNT) {
+        return { ok: false, error: 'Nominal setoran tidak valid.' };
+      }
+
+      const savingPath = `rooms/${roomCode}/savings/${id}`;
       setSyncStatus('syncing');
-      setSyncError(null);
       try {
-        const res = await authedFetch(`/api/savings/${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            amount: input.amount,
-            note: input.note,
-          }),
+        await updateDoc(doc(db, 'rooms', roomCode, 'savings', id), {
+          amount,
+          note: input.note.trim().slice(0, 200),
+          updatedAt: serverTimestamp(),
         });
-        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
-        if (res.status === 401) {
-          clearSessionMemory();
-          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
-        }
-        if (!res.ok || !data?.ok) {
-          setSyncStatus('error');
-          return { ok: false, error: data?.error ?? 'Gagal memperbarui setoran.' };
-        }
-        await fetchRoomState(undefined, true);
+        setSyncStatus('synced');
         return { ok: true };
-      } catch {
+      } catch (err) {
         setSyncStatus('error');
-        return { ok: false, error: 'Gagal menghubungi server saat memperbarui setoran.' };
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.UPDATE, savingPath);
+          return {
+            ok: false,
+            error: 'Anda hanya dapat mengedit setoran yang Anda buat sendiri.',
+          };
+        }
+        return { ok: false, error: 'Gagal memperbarui setoran.' };
       }
     },
-    [authedFetch, clearSessionMemory, fetchRoomState]
+    [memberRole, triggerFatalFirestoreError]
   );
 
   const deleteContribution = useCallback(
-    async (id: string, confirmText = 'hapus'): Promise<MutationResult> => {
+    async (id: string, confirmText = ''): Promise<MutationResult> => {
+      if (confirmText.trim().toLowerCase() !== 'hapus') {
+        return { ok: false, error: 'Ketik kata "hapus" untuk mengonfirmasi.' };
+      }
+      const roomCode = activeRoomCodeRef.current;
+      if (!roomCode || !memberRole) {
+        return { ok: false, error: 'Sesi Room belum aktif.' };
+      }
+
+      const savingPath = `rooms/${roomCode}/savings/${id}`;
       setSyncStatus('syncing');
-      setSyncError(null);
       try {
-        const res = await authedFetch(`/api/savings/${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-          body: JSON.stringify({ confirmText }),
-        });
-        const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
-        if (res.status === 401) {
-          clearSessionMemory();
-          return { ok: false, error: data?.error ?? 'Sesi berakhir.' };
-        }
-        if (!res.ok || !data?.ok) {
-          setSyncStatus('error');
-          return { ok: false, error: data?.error ?? 'Gagal menghapus setoran.' };
-        }
-        await fetchRoomState(undefined, true);
+        await deleteDoc(doc(db, 'rooms', roomCode, 'savings', id));
+        setSyncStatus('synced');
         return { ok: true };
-      } catch {
+      } catch (err) {
         setSyncStatus('error');
-        return { ok: false, error: 'Gagal menghubungi server saat menghapus setoran.' };
+        if (isFirestorePermissionError(err)) {
+          triggerFatalFirestoreError(err, OperationType.DELETE, savingPath);
+          return {
+            ok: false,
+            error: 'Anda hanya dapat menghapus setoran yang Anda buat sendiri.',
+          };
+        }
+        return { ok: false, error: 'Gagal menghapus setoran.' };
       }
     },
-    [authedFetch, clearSessionMemory, fetchRoomState]
+    [memberRole, triggerFatalFirestoreError]
   );
 
+  const refreshSync = useCallback(async () => {
+    const uid = auth.currentUser?.uid;
+    const roomCode = activeRoomCodeRef.current;
+    if (!uid || !roomCode) {
+      await loadSavedRooms();
+      return;
+    }
+    setSyncStatus('syncing');
+    try {
+      await getDoc(doc(db, 'rooms', roomCode));
+      setSyncStatus('synced');
+      setSyncError(null);
+    } catch (err) {
+      setSyncStatus('error');
+      if (isFirestorePermissionError(err)) {
+        triggerFatalFirestoreError(err, OperationType.GET, `rooms/${roomCode}`);
+      } else {
+        setSyncError('Gagal menyegarkan data dari Firestore.');
+      }
+    }
+  }, [loadSavedRooms, triggerFatalFirestoreError]);
+
+  const isFirebaseSignedIn = Boolean(authReady && authUser && authUser.emailVerified);
+
   return {
+    authReady,
+    authUser,
+    authError,
+    isFirebaseSignedIn,
+    signInWithGoogle,
+    signOutGoogle,
     loading,
-    isAuthenticated: Boolean(sessionToken && activeRoom),
+    isAuthenticated: Boolean(isFirebaseSignedIn && activeRoomCode && activeRoom),
     storageMode,
     syncStatus,
     syncError,
     clearSyncError: () => setSyncError(null),
-    refreshSync: () => fetchRoomState(undefined, false),
+    refreshSync,
     activeRoom,
     memberRole,
+    savedRooms,
+    openSavedRoom,
     profiles,
     transactions,
     goals,

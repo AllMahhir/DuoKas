@@ -19,6 +19,7 @@ import { DeleteConfirmModal } from './DeleteConfirmModal';
 interface TransactionsViewProps {
   theme: GradientTheme;
   activeUser: UserId;
+  currentUid?: string | null;
   profiles: UserProfile[];
   transactions: Transaction[];
   onOpenNew: () => void;
@@ -29,6 +30,7 @@ interface TransactionsViewProps {
 export const TransactionsView: React.FC<TransactionsViewProps> = ({
   theme,
   activeUser,
+  currentUid,
   profiles,
   transactions,
   onOpenNew,
@@ -288,7 +290,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                       {isIncome ? '+' : '-'} {formatRupiah(tx.amount)}
                     </span>
 
-                    {tx.user_id === activeUser && (
+                    {tx.user_id === activeUser &&
+                      (!tx.authorUid || !currentUid || tx.authorUid === currentUid) && (
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"

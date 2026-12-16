@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duokas-pwa-v1';
+const CACHE_NAME = 'duokas-pwa-v2';
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -38,8 +38,12 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept external API or backend /api/* requests & SSE streams
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+  // Never intercept external APIs, Firebase auth handlers, or /api/*
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/__/auth/')
+  ) {
     return;
   }
 

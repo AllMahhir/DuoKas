@@ -123,6 +123,7 @@ export interface Transaction {
   id: string;
   room_code: string;
   user_id: UserId;
+  authorUid?: string;
   type: TransactionType;
   category: string;
   amount: number;
@@ -144,9 +145,18 @@ export interface SavingsContribution {
   room_code: string;
   goal_id: string | null;
   user_id: UserId;
+  authorUid?: string;
   amount: number;
   note: string;
   created_at: string;
+}
+
+export interface SavedRoomLink {
+  room_code: string;
+  room_name: string;
+  role: 'pending' | UserId;
+  joined_at: string;
+  updated_at: string;
 }
 
 export interface DepositBurstEffect {

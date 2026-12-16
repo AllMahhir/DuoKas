@@ -33,6 +33,7 @@ import { DeleteConfirmModal } from './DeleteConfirmModal';
 interface SavingsViewProps {
   theme: GradientTheme;
   activeUser: UserId;
+  currentUid?: string | null;
   profiles: UserProfile[];
   transactions: Transaction[];
   goals: SavingsGoal[];
@@ -74,6 +75,7 @@ const PARTICLE_VECTORS = [
 export const SavingsView: React.FC<SavingsViewProps> = ({
   theme,
   activeUser,
+  currentUid,
   profiles,
   transactions,
   goals,
@@ -507,7 +509,8 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                                   <span className="text-xs font-bold font-mono-num text-emerald-600 dark:text-emerald-400">
                                     +{formatRupiah(c.amount)}
                                   </span>
-                                  {c.user_id === activeUser && (
+                                  {c.user_id === activeUser &&
+                                    (!c.authorUid || !currentUid || c.authorUid === currentUid) && (
                                     <>
                                       <button
                                         type="button"
