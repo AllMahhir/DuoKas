@@ -12,7 +12,8 @@ import { getMonthYearKey } from './format';
 function calcUserBalance(
   uid: UserId,
   txList: Transaction[],
-  contribList: SavingsContribution[]
+  contribList: SavingsContribution[],
+  personalList: PersonalSavingEntry[]
 ): UserBalanceSummary {
   let income = 0;
   let expense = 0;
@@ -25,6 +26,10 @@ function calcUserBalance(
   let saved = 0;
   for (const c of contribList) {
     if (c.user_id === uid) saved += c.amount;
+  }
+  for (const p of personalList) {
+    if (p.user_id !== uid) continue;
+    saved += p.entry_type === 'withdraw' ? -p.amount : p.amount;
   }
 
   return {
@@ -55,6 +60,11 @@ export function computeRoomSummary(
     return key?.month === currentMonth && key?.year === currentYear;
   });
 
+  const monthlyPersonalEntries = personalEntries.filter((p) => {
+    const key = getMonthYearKey(p.created_at);
+    return key?.month === currentMonth && key?.year === currentYear;
+  });
+
   const goalTotals: Record<string, number> = {};
   let totalSharedSavings = 0;
   for (const c of contributions) {
@@ -80,12 +90,12 @@ export function computeRoomSummary(
     total_shared_savings: totalSharedSavings,
     total_savings_target: totalSavingsTarget,
     monthly: {
-      user_1: calcUserBalance('user_1', monthlyTx, monthlyContribs),
-      user_2: calcUserBalance('user_2', monthlyTx, monthlyContribs),
+      user_1: calcUserBalance('user_1', monthlyTx, monthlyContribs, monthlyPersonalEntries),
+      user_2: calcUserBalance('user_2', monthlyTx, monthlyContribs, monthlyPersonalEntries),
     },
     all_time: {
-      user_1: calcUserBalance('user_1', transactions, contributions),
-      user_2: calcUserBalance('user_2', transactions, contributions),
+      user_1: calcUserBalance('user_1', transactions, contributions, personalEntries),
+      user_2: calcUserBalance('user_2', transactions, contributions, personalEntries),
     },
     goal_totals: goalTotals,
     personal_savings: {

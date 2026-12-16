@@ -16,6 +16,7 @@ import {
   getTodayIsoDate,
   parseNumberInput,
 } from '../utils/format';
+import { playWalletIncomeSound, primeAudio } from '../utils/soundEffects';
 
 interface TransactionModalProps {
   open: boolean;
@@ -35,6 +36,7 @@ interface TransactionModalProps {
     },
     editingId?: string
   ) => Promise<MutationResult>;
+  onIncomeAdded?: (payload: { userId: UserId; amount: number; timestamp: number }) => void;
 }
 
 export const TransactionModal: React.FC<TransactionModalProps> = ({
@@ -45,6 +47,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   profiles,
   editingTransaction,
   onSave,
+  onIncomeAdded,
 }) => {
   const [type, setType] = useState<TransactionType>('expense');
   const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
@@ -94,6 +97,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       return;
     }
 
+    if (type === 'income' && !editingTransaction) {
+      primeAudio();
+    }
+
     setSubmitting(true);
     setError(null);
     const result = await onSave(
@@ -113,6 +120,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       // Preserve form state so user does not lose typed data
       setError(result.error ?? 'Gagal menyimpan transaksi.');
       return;
+    }
+
+    if (!editingTransaction && type === 'income') {
+      playWalletIncomeSound();
+      onIncomeAdded?.({
+        userId: activeUser,
+        amount: numericAmount,
+        timestamp: Date.now(),
+      });
     }
 
     onClose();

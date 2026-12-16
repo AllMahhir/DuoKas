@@ -18,6 +18,7 @@ import {
   DepositBurstEffect,
   GradientTheme,
   MutationResult,
+  PersonalBurstEffect,
   PersonalSavingAccount,
   PersonalSavingEntry,
   PersonalSavingEntryType,
@@ -35,6 +36,12 @@ import {
   getMonthYearKey,
   parseNumberInput,
 } from '../utils/format';
+import {
+  playGoalCompleteSound,
+  playSavingsDepositSound,
+  playSavingsWithdrawSound,
+  primeAudio,
+} from '../utils/soundEffects';
 import { AnimatedNumber } from './AnimatedNumber';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 
@@ -159,8 +166,10 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
   const [deleteGoalTarget, setDeleteGoalTarget] = useState<SavingsGoal | null>(null);
   const [deleteContribTarget, setDeleteContribTarget] = useState<SavingsContribution | null>(null);
 
-  // Deposit animation state
+  // Deposit & personal savings animation states
   const [burstEffect, setBurstEffect] = useState<DepositBurstEffect | null>(null);
+  const [personalBurstEffect, setPersonalBurstEffect] =
+    useState<PersonalBurstEffect | null>(null);
 
   // Personal Savings Create/Edit Account Modal state
   const [personalAccountModalOpen, setPersonalAccountModalOpen] = useState(false);
@@ -197,6 +206,14 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
     }, 1850);
     return () => clearTimeout(timer);
   }, [burstEffect]);
+
+  useEffect(() => {
+    if (!personalBurstEffect) return;
+    const timer = setTimeout(() => {
+      setPersonalBurstEffect(null);
+    }, 1850);
+    return () => clearTimeout(timer);
+  }, [personalBurstEffect]);
 
   const openNewGoalModal = () => {
     setEditingGoal(null);
@@ -265,6 +282,10 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
       return;
     }
 
+    if (!editingContrib) {
+      primeAudio();
+    }
+
     const previousCollected = contributions
       .filter((c) => c.goal_id === depositGoal.id)
       .reduce((acc, c) => acc + c.amount, 0);
@@ -298,6 +319,11 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
       const reachedTarget =
         previousCollected < depositGoal.target_amount &&
         nextTotal >= depositGoal.target_amount;
+      if (reachedTarget) {
+        playGoalCompleteSound();
+      } else {
+        playSavingsDepositSound();
+      }
       setBurstEffect({
         goalId: depositGoal.id,
         addedAmount: amount,
@@ -389,6 +415,30 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
       return;
     }
 
+    const previousBalance = personalSavingEntries
+      .filter(
+        (entry) =>
+          entry.account_id === activePersonalAccount.id &&
+          entry.id !== editingPersonalEntry?.id
+      )
+      .reduce(
+        (acc, entry) => acc + (entry.entry_type === 'withdraw' ? -entry.amount : entry.amount),
+        0
+      );
+    const nextBalance =
+      personalEntryType === 'deposit'
+        ? previousBalance + amount
+        : previousBalance - amount;
+
+    if (personalEntryType === 'withdraw' && nextBalance < 0) {
+      setPersonalEntryError('Nominal pengurangan melebihi saldo tabungan pribadi saat ini.');
+      return;
+    }
+
+    if (!editingPersonalEntry) {
+      primeAudio();
+    }
+
     setPersonalEntryBusy(true);
     setPersonalEntryError(null);
 
@@ -410,6 +460,32 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
     if (!res.ok) {
       setPersonalEntryError(res.error ?? 'Gagal menyimpan mutasi saldo pribadi.');
       return;
+    }
+
+    if (!editingPersonalEntry) {
+      const reachedTarget =
+        personalEntryType === 'deposit' &&
+        activePersonalAccount.target_amount > 0 &&
+        previousBalance < activePersonalAccount.target_amount &&
+        nextBalance >= activePersonalAccount.target_amount;
+
+      if (personalEntryType === 'deposit') {
+        if (reachedTarget) {
+          playGoalCompleteSound();
+        } else {
+          playSavingsDepositSound();
+        }
+      } else {
+        playSavingsWithdrawSound();
+      }
+
+      setPersonalBurstEffect({
+        accountId: activePersonalAccount.id,
+        entryType: personalEntryType,
+        amount,
+        reachedTarget,
+        timestamp: Date.now(),
+      });
     }
 
     setActivePersonalAccount(null);
@@ -817,7 +893,10 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                       </span>
                     </div>
                     <p className="text-xl sm:text-2xl font-extrabold font-mono-num mt-1">
-                      {formatRupiah(u.total)}
+                      <AnimatedNumber
+                        value={u.total}
+                        formatter={(val) => formatRupiah(Math.round(val))}
+                      />
                     </p>
                   </div>
                 </div>
@@ -869,13 +948,47 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                 const ownerName = account.user_id === 'user_1' ? user1 : user2;
                 const isOwner = Boolean(currentUid && account.ownerUid === currentUid);
                 const isExpanded = Boolean(expandedPersonal[account.id]);
+                const isPersonalBursting = personalBurstEffect?.accountId === account.id;
 
                 return (
                   <motion.article
                     key={account.id}
                     layout
-                    className="dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6"
+                    className={`relative dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 overflow-visible ${
+                      isPersonalBursting ? 'dk-card-pulse' : ''
+                    }`}
                   >
+                    {/* 100% Personal Target Reached Geometric Particle Burst */}
+                    <AnimatePresence>
+                      {isPersonalBursting && personalBurstEffect.reachedTarget && (
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-0 flex items-center justify-center pointer-events-none z-20"
+                        >
+                          {PARTICLE_VECTORS.map((vec, idx) => (
+                            <motion.span
+                              key={`${personalBurstEffect.timestamp}-${idx}`}
+                              initial={{ x: 0, y: 0, scale: 0.4, opacity: 1, rotate: 0 }}
+                              animate={{
+                                x: vec.x,
+                                y: vec.y,
+                                scale: [0.6, 1.15, 0],
+                                opacity: [1, 1, 0],
+                                rotate: vec.rotate,
+                              }}
+                              transition={{ duration: 1.15, ease: [0.16, 1, 0.3, 1] }}
+                              className="absolute rounded-sm"
+                              style={{
+                                width: vec.size,
+                                height: vec.size,
+                                background: idx % 2 === 0 ? theme.from : theme.to,
+                              }}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </AnimatePresence>
+
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 text-xs text-[var(--dk-text-subtle)] mb-1">
@@ -917,7 +1030,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                       )}
                     </div>
 
-                    <div className="mt-4 flex items-baseline justify-between gap-2">
+                    <div className="relative mt-4 flex items-baseline justify-between gap-2">
                       <div>
                         <AnimatedNumber
                           value={balance}
@@ -938,12 +1051,32 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                           className="text-xl font-extrabold font-mono-num"
                         />
                       )}
+
+                      {isPersonalBursting && personalBurstEffect && (
+                        <span
+                          key={personalBurstEffect.timestamp}
+                          className={`dk-float-badge absolute right-0 -top-6 px-3 py-1 rounded-xl text-white text-xs font-bold font-mono-num shadow-md pointer-events-none ${
+                            personalBurstEffect.entryType === 'withdraw' ? 'bg-amber-600' : ''
+                          }`}
+                          style={
+                            personalBurstEffect.entryType === 'deposit'
+                              ? { background: theme.gradient }
+                              : undefined
+                          }
+                        >
+                          {personalBurstEffect.entryType === 'deposit'
+                            ? `+${formatRupiah(personalBurstEffect.amount)}`
+                            : `-${formatRupiah(personalBurstEffect.amount)} · +Dompet`}
+                        </span>
+                      )}
                     </div>
 
                     {hasTarget && (
                       <div className="mt-3 h-3 rounded-full bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] overflow-hidden">
                         <div
-                          className="h-full rounded-full transition-all duration-700 ease-out"
+                          className={`dk-shimmer-bar h-full rounded-full transition-all duration-700 ease-out ${
+                            isPersonalBursting ? 'is-surging' : ''
+                          }`}
                           style={{
                             width: `${pct}%`,
                             background: theme.gradient,
@@ -1260,7 +1393,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                   const uExpense = uTx
                     .filter((t) => t.type === 'expense')
                     .reduce((acc, t) => acc + t.amount, 0);
-                  const uSaved = contributions
+                  const uSharedSaved = contributions
                     .filter((c) => {
                       const k = getMonthYearKey(c.created_at);
                       return (
@@ -1271,7 +1404,20 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                       );
                     })
                     .reduce((acc, c) => acc + c.amount, 0);
-                  const availableBalance = uIncome - uExpense - uSaved;
+                  const uPersonalSaved = personalSavingEntries
+                    .filter((p) => {
+                      const k = getMonthYearKey(p.created_at);
+                      return (
+                        p.user_id === targetUid &&
+                        k?.month === curMonth &&
+                        k?.year === curYear
+                      );
+                    })
+                    .reduce(
+                      (acc, p) => acc + (p.entry_type === 'withdraw' ? -p.amount : p.amount),
+                      0
+                    );
+                  const availableBalance = uIncome - uExpense - (uSharedSaved + uPersonalSaved);
                   const typedAmount = parseNumberInput(contribAmountInput);
                   const remainingAfterDeposit = availableBalance - typedAmount;
 
@@ -1595,28 +1741,94 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                       ? baseBalance + typedAmount
                       : baseBalance - typedAmount;
 
+                  const now = new Date();
+                  const curMonth = now.getMonth();
+                  const curYear = now.getFullYear();
+                  const ownerUid = activePersonalAccount.user_id;
+                  const uTx = transactions.filter((t) => {
+                    const k = getMonthYearKey(t.transaction_date);
+                    return t.user_id === ownerUid && k?.month === curMonth && k?.year === curYear;
+                  });
+                  const uIncome = uTx
+                    .filter((t) => t.type === 'income')
+                    .reduce((acc, t) => acc + t.amount, 0);
+                  const uExpense = uTx
+                    .filter((t) => t.type === 'expense')
+                    .reduce((acc, t) => acc + t.amount, 0);
+                  const uSharedSaved = contributions
+                    .filter((c) => {
+                      const k = getMonthYearKey(c.created_at);
+                      return c.user_id === ownerUid && k?.month === curMonth && k?.year === curYear;
+                    })
+                    .reduce((acc, c) => acc + c.amount, 0);
+                  const uPersonalSaved = personalSavingEntries
+                    .filter((p) => {
+                      const k = getMonthYearKey(p.created_at);
+                      return (
+                        p.user_id === ownerUid &&
+                        k?.month === curMonth &&
+                        k?.year === curYear &&
+                        p.id !== editingPersonalEntry?.id
+                      );
+                    })
+                    .reduce(
+                      (acc, p) => acc + (p.entry_type === 'withdraw' ? -p.amount : p.amount),
+                      0
+                    );
+                  const availableWalletBalance =
+                    uIncome - uExpense - (uSharedSaved + uPersonalSaved);
+                  const nextWalletBalance =
+                    personalEntryType === 'deposit'
+                      ? availableWalletBalance - typedAmount
+                      : availableWalletBalance + typedAmount;
+
                   return (
-                    <div className="px-3.5 py-2.5 rounded-xl bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] text-xs space-y-1">
+                    <div className="px-3.5 py-2.5 rounded-xl bg-[var(--dk-bg-alt)] border border-[var(--dk-border)] text-xs space-y-1.5">
                       <div className="flex items-center justify-between text-[var(--dk-text-subtle)]">
-                        <span>Saldo saat ini</span>
+                        <span>Saldo tabungan pribadi</span>
                         <strong className="font-mono-num text-[var(--dk-text)]">
                           {formatRupiah(baseBalance)}
                         </strong>
                       </div>
+                      <div className="flex items-center justify-between text-[var(--dk-text-subtle)]">
+                        <span>Sisa saldo dompet bulan ini</span>
+                        <strong className="font-mono-num text-[var(--dk-text)]">
+                          {formatRupiah(availableWalletBalance)}
+                        </strong>
+                      </div>
                       {typedAmount > 0 && (
-                        <div className="flex items-center justify-between pt-1 border-t border-[var(--dk-border)] text-[var(--dk-text-subtle)]">
-                          <span>Saldo setelah mutasi</span>
-                          <strong
-                            className={`font-mono-num ${
-                              nextBalance < 0
-                                ? 'text-red-600 dark:text-red-400'
-                                : 'text-emerald-600 dark:text-emerald-400'
-                            }`}
-                          >
-                            {formatRupiah(nextBalance)}
-                          </strong>
+                        <div className="pt-1.5 border-t border-[var(--dk-border)] space-y-1">
+                          <div className="flex items-center justify-between text-[var(--dk-text-subtle)]">
+                            <span>Saldo tabungan setelah mutasi</span>
+                            <strong
+                              className={`font-mono-num ${
+                                nextBalance < 0
+                                  ? 'text-red-600 dark:text-red-400'
+                                  : 'text-emerald-600 dark:text-emerald-400'
+                              }`}
+                            >
+                              {formatRupiah(nextBalance)}
+                            </strong>
+                          </div>
+                          <div className="flex items-center justify-between text-[var(--dk-text-subtle)]">
+                            <span>Saldo dompet setelah mutasi</span>
+                            <strong
+                              className={`font-mono-num ${
+                                nextWalletBalance < 0
+                                  ? 'text-red-600 dark:text-red-400'
+                                  : 'text-emerald-600 dark:text-emerald-400'
+                              }`}
+                            >
+                              {formatRupiah(nextWalletBalance)}
+                            </strong>
+                          </div>
                         </div>
                       )}
+                      <p className="text-[11px] text-[var(--dk-text-subtle)] pt-0.5">
+                        {personalEntryType === 'deposit'
+                          ? 'Menambah saldo tabungan pribadi otomatis mengurangi sisa saldo dompet Anda.'
+                          : 'Mengurangi saldo tabungan pribadi otomatis menambah kembali ke saldo dompet Anda.'}
+                      </p>
                     </div>
                   );
                 })()}

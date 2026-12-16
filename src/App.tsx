@@ -19,6 +19,7 @@ import {
   Transaction,
   TransactionType,
   UserId,
+  WalletBurstEffect,
 } from './types';
 
 // Only non-sensitive UI visual preferences are persisted in localStorage.
@@ -60,8 +61,17 @@ export default function App() {
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [walletBurst, setWalletBurst] = useState<WalletBurstEffect | null>(null);
 
   const store = useDuoKasStore();
+
+  useEffect(() => {
+    if (!walletBurst) return;
+    const timer = setTimeout(() => {
+      setWalletBurst(null);
+    }, 2200);
+    return () => clearTimeout(timer);
+  }, [walletBurst]);
 
   const activeTheme = useMemo(
     () => GRADIENT_THEMES.find((t) => t.id === themeId) ?? GRADIENT_THEMES[0],
@@ -264,6 +274,7 @@ export default function App() {
                     personalSavings={store.personalSavings}
                     personalSavingEntries={store.personalSavingEntries}
                     summary={store.summary}
+                    walletBurst={walletBurst}
                     onOpenNewTransaction={() => {
                       setEditingTx(null);
                       setTxModalOpen(true);
@@ -348,6 +359,7 @@ export default function App() {
                     transactions={store.transactions}
                     goals={store.goals}
                     contributions={store.contributions}
+                    personalSavingEntries={store.personalSavingEntries}
                   />
                 )}
               </motion.div>
@@ -365,6 +377,7 @@ export default function App() {
             profiles={store.profiles}
             editingTransaction={editingTx}
             onSave={handleSaveTransaction}
+            onIncomeAdded={setWalletBurst}
           />
 
           {/* Short confirmation modal for leaving / switching Room without deleting data */}

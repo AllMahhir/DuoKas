@@ -199,6 +199,20 @@ export interface DepositBurstEffect {
   timestamp: number;
 }
 
+export interface PersonalBurstEffect {
+  accountId: string;
+  entryType: PersonalSavingEntryType;
+  amount: number;
+  reachedTarget: boolean;
+  timestamp: number;
+}
+
+export interface WalletBurstEffect {
+  userId: UserId;
+  amount: number;
+  timestamp: number;
+}
+
 export interface MutationResult {
   ok: boolean;
   error?: string;

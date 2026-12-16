@@ -22,6 +22,7 @@ import {
   Transaction,
   UserId,
   UserProfile,
+  WalletBurstEffect,
 } from '../types';
 import {
   formatDateId,
@@ -29,6 +30,7 @@ import {
   getMonthYearKey,
   MONTH_NAMES_ID,
 } from '../utils/format';
+import { AnimatedNumber } from './AnimatedNumber';
 
 interface DashboardViewProps {
   theme: GradientTheme;
@@ -40,6 +42,7 @@ interface DashboardViewProps {
   personalSavings: PersonalSavingAccount[];
   personalSavingEntries: PersonalSavingEntry[];
   summary?: RoomSummary | null;
+  walletBurst?: WalletBurstEffect | null;
   onOpenNewTransaction: () => void;
   onNavigate: (section: NavSection) => void;
   onOpenPersonalSavings: () => void;
@@ -55,6 +58,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   personalSavings,
   personalSavingEntries,
   summary,
+  walletBurst,
   onOpenNewTransaction,
   onNavigate,
   onOpenPersonalSavings,
@@ -83,6 +87,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return key?.month === currentMonth && key?.year === currentYear;
   });
 
+  const monthPersonalEntries = personalSavingEntries.filter((p) => {
+    const key = getMonthYearKey(p.created_at);
+    return key?.month === currentMonth && key?.year === currentYear;
+  });
+
   const getUserMonthlyStats = (uid: UserId) => {
     if (summary?.monthly?.[uid]) {
       return summary.monthly[uid];
@@ -94,9 +103,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const expense = userTx
       .filter((t) => t.type === 'expense')
       .reduce((acc, t) => acc + t.amount, 0);
-    const saved = monthContributions
+    const sharedSaved = monthContributions
       .filter((c) => c.user_id === uid)
       .reduce((acc, c) => acc + c.amount, 0);
+    const personalSaved = monthPersonalEntries
+      .filter((p) => p.user_id === uid)
+      .reduce((acc, p) => acc + (p.entry_type === 'withdraw' ? -p.amount : p.amount), 0);
+    const saved = sharedSaved + personalSaved;
     return { income, expense, saved, balance: income - expense - saved };
   };
 
@@ -146,7 +159,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Total Tabungan Bersama
             </p>
             <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold font-mono-num tracking-tight mt-1.5 sm:mt-2 text-balance">
-              {formatRupiah(totalSharedSavings)}
+              <AnimatedNumber
+                value={totalSharedSavings}
+                formatter={(val) => formatRupiah(Math.round(val))}
+              />
             </h1>
             <p className="text-xs sm:text-sm text-white/80 mt-2">
               {goals.length > 0
@@ -195,11 +211,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             ]
           ).map((u) => {
             const isActive = activeUser === u.id;
+            const isWalletBursting = walletBurst?.userId === u.id;
             return (
               <div
                 key={u.id}
-                className="dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 transition-colors"
+                className={`relative dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 transition-colors ${
+                  isWalletBursting ? 'dk-card-pulse' : ''
+                }`}
               >
+                {isWalletBursting && walletBurst && (
+                  <span
+                    key={walletBurst.timestamp}
+                    className="dk-float-badge absolute right-5 top-3 px-3 py-1 rounded-xl bg-emerald-500 text-white text-xs font-bold font-mono-num shadow-md pointer-events-none z-10"
+                  >
+                    +{formatRupiah(walletBurst.amount)}
+                  </span>
+                )}
+
                 <div className="flex items-center justify-between gap-3 mb-4">
                   <div className="min-w-0">
                     <h3 className="text-base font-bold truncate">{u.name}</h3>
@@ -230,7 +258,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         : 'text-[var(--dk-text)]'
                     }`}
                   >
-                    {formatRupiah(u.stats.balance)}
+                    <AnimatedNumber
+                      value={u.stats.balance}
+                      formatter={(val) => formatRupiah(Math.round(val))}
+                    />
                   </span>
                 </div>
 
@@ -258,8 +289,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <PiggyBank className="w-3.5 h-3.5 shrink-0" style={{ color: theme.from }} />
                       <span>Tabungan</span>
                     </div>
-                    <p className="text-xs sm:text-sm font-bold font-mono-num min-[440px]:mt-1">
-                      {formatRupiah(u.stats.saved)}
+                    <p
+                      className={`text-xs sm:text-sm font-bold font-mono-num min-[440px]:mt-1 ${
+                        u.stats.saved < 0 ? 'text-emerald-600 dark:text-emerald-400' : ''
+                      }`}
+                    >
+                      {u.stats.saved < 0
+                        ? `+${formatRupiah(Math.abs(u.stats.saved))}`
+                        : formatRupiah(u.stats.saved)}
                     </p>
                   </div>
                 </div>
@@ -470,7 +507,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </span>
                   </div>
                   <p className="text-lg sm:text-xl font-extrabold font-mono-num mt-1">
-                    {formatRupiah(item.total)}
+                    <AnimatedNumber
+                      value={item.total}
+                      formatter={(val) => formatRupiah(Math.round(val))}
+                    />
                   </p>
                   <p className="text-[11px] text-[var(--dk-text-subtle)] mt-0.5">
                     {item.count > 0

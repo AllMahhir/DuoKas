@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
+  PersonalSavingEntry,
   SavingsContribution,
   SavingsGoal,
   Transaction,
@@ -15,6 +16,7 @@ interface MonthlyPdfParams {
   transactions: Transaction[];
   goals: SavingsGoal[];
   contributions: SavingsContribution[];
+  personalEntries?: PersonalSavingEntry[];
   accentHex: string;
 }
 
@@ -34,6 +36,7 @@ export function exportMonthlyPdf({
   transactions,
   goals,
   contributions,
+  personalEntries = [],
   accentHex,
 }: MonthlyPdfParams): void {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -68,7 +71,7 @@ export function exportMonthlyPdf({
     { align: 'right' }
   );
 
-  // Compute user summaries for selected month
+  // Compute user summaries for selected month (shared + net personal savings)
   const calcUser = (uid: 'user_1' | 'user_2') => {
     const userTx = transactions.filter((t) => t.user_id === uid);
     const income = userTx
@@ -77,9 +80,13 @@ export function exportMonthlyPdf({
     const expense = userTx
       .filter((t) => t.type === 'expense')
       .reduce((acc, t) => acc + t.amount, 0);
-    const monthlySaved = contributions
+    const sharedSaved = contributions
       .filter((c) => c.user_id === uid)
       .reduce((acc, c) => acc + c.amount, 0);
+    const personalSaved = personalEntries
+      .filter((p) => p.user_id === uid)
+      .reduce((acc, p) => acc + (p.entry_type === 'withdraw' ? -p.amount : p.amount), 0);
+    const monthlySaved = sharedSaved + personalSaved;
     return { income, expense, balance: income - expense - monthlySaved, monthlySaved };
   };
 
@@ -95,7 +102,7 @@ export function exportMonthlyPdf({
 
   autoTable(doc, {
     startY: yPos + 4,
-    head: [['Pengguna', 'Pemasukan', 'Pengeluaran', 'Sisa Saldo', 'Setor Tabungan']],
+    head: [['Pengguna', 'Pemasukan', 'Pengeluaran', 'Sisa Saldo', 'Mutasi Tabungan']],
     body: [
       [
         user1Name,

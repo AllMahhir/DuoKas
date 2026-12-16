@@ -13,11 +13,14 @@ import {
   Palette,
   Sun,
   Users,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   GRADIENT_THEMES,
   GradientTheme,
   MutationResult,
+  PersonalSavingEntry,
   SavingsContribution,
   SavingsGoal,
   ThemeId,
@@ -31,6 +34,12 @@ import {
   getMonthYearKey,
   MONTH_NAMES_ID,
 } from '../utils/format';
+import {
+  isSoundEnabled,
+  playSavingsDepositSound,
+  primeAudio,
+  setSoundEnabled,
+} from '../utils/soundEffects';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsRecapViewProps {
@@ -53,6 +62,7 @@ interface SettingsRecapViewProps {
   transactions: Transaction[];
   goals: SavingsGoal[];
   contributions: SavingsContribution[];
+  personalSavingEntries?: PersonalSavingEntry[];
 }
 
 export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
@@ -75,10 +85,12 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
   transactions,
   goals,
   contributions,
+  personalSavingEntries = [],
 }) => {
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth());
   const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
+  const [soundOn, setSoundOn] = useState<boolean>(isSoundEnabled);
 
   const [roomNameDraft, setRoomNameDraft] = useState(roomName);
   const [savingRoomName, setSavingRoomName] = useState(false);
@@ -121,8 +133,12 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
       const k = getMonthYearKey(c.created_at);
       if (k) years.add(k.year);
     });
+    personalSavingEntries.forEach((p) => {
+      const k = getMonthYearKey(p.created_at);
+      if (k) years.add(k.year);
+    });
     return Array.from(years).sort((a, b) => b - a);
-  }, [transactions, contributions]);
+  }, [transactions, contributions, personalSavingEntries]);
 
   const monthlyTx = useMemo(
     () =>
@@ -142,6 +158,15 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
     [contributions, selectedMonth, selectedYear]
   );
 
+  const monthlyPersonalEntries = useMemo(
+    () =>
+      personalSavingEntries.filter((p) => {
+        const k = getMonthYearKey(p.created_at);
+        return k?.month === selectedMonth && k?.year === selectedYear;
+      }),
+    [personalSavingEntries, selectedMonth, selectedYear]
+  );
+
   const recapStats = useMemo(() => {
     const calc = (uid: UserId) => {
       const list = monthlyTx.filter((t) => t.user_id === uid);
@@ -151,14 +176,18 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
       const expense = list
         .filter((t) => t.type === 'expense')
         .reduce((acc, t) => acc + t.amount, 0);
-      const saved = monthlyContribs
+      const sharedSaved = monthlyContribs
         .filter((c) => c.user_id === uid)
         .reduce((acc, c) => acc + c.amount, 0);
+      const personalSaved = monthlyPersonalEntries
+        .filter((p) => p.user_id === uid)
+        .reduce((acc, p) => acc + (p.entry_type === 'withdraw' ? -p.amount : p.amount), 0);
+      const saved = sharedSaved + personalSaved;
       return { income, expense, saved, balance: income - expense - saved };
     };
     const u1 = calc('user_1');
     const u2 = calc('user_2');
-    const totalSavingsMonth = monthlyContribs.reduce((acc, c) => acc + c.amount, 0);
+    const totalSavingsMonth = u1.saved + u2.saved;
 
     // Top expense categories
     const catMap = new Map<string, number>();
@@ -177,7 +206,7 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
       .sort((a, b) => b.amount - a.amount);
 
     return { u1, u2, totalSavingsMonth, totalExpense, topCategories };
-  }, [monthlyTx, monthlyContribs]);
+  }, [monthlyTx, monthlyContribs, monthlyPersonalEntries]);
 
   const handleSaveNames = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -237,6 +266,7 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
       transactions: monthlyTx,
       goals,
       contributions: monthlyContribs,
+      personalEntries: monthlyPersonalEntries,
       accentHex: theme.from,
     });
   };
@@ -367,9 +397,19 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[var(--dk-text-subtle)]">Setor Tabungan</span>
-                <span className="font-bold font-mono-num">
-                  -{formatRupiah(recapStats.u1.saved)}
+                <span className="text-[var(--dk-text-subtle)]">Mutasi Tabungan</span>
+                <span
+                  className={`font-bold font-mono-num ${
+                    recapStats.u1.saved < 0
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : ''
+                  }`}
+                >
+                  {recapStats.u1.saved > 0
+                    ? `-${formatRupiah(recapStats.u1.saved)}`
+                    : recapStats.u1.saved < 0
+                    ? `+${formatRupiah(Math.abs(recapStats.u1.saved))}`
+                    : formatRupiah(0)}
                 </span>
               </div>
               <div className="flex justify-between pt-1.5 border-t border-[var(--dk-border)]">
@@ -399,9 +439,19 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[var(--dk-text-subtle)]">Setor Tabungan</span>
-                <span className="font-bold font-mono-num">
-                  -{formatRupiah(recapStats.u2.saved)}
+                <span className="text-[var(--dk-text-subtle)]">Mutasi Tabungan</span>
+                <span
+                  className={`font-bold font-mono-num ${
+                    recapStats.u2.saved < 0
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : ''
+                  }`}
+                >
+                  {recapStats.u2.saved > 0
+                    ? `-${formatRupiah(recapStats.u2.saved)}`
+                    : recapStats.u2.saved < 0
+                    ? `+${formatRupiah(Math.abs(recapStats.u2.saved))}`
+                    : formatRupiah(0)}
                 </span>
               </div>
               <div className="flex justify-between pt-1.5 border-t border-[var(--dk-border)]">
@@ -416,14 +466,14 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
           <div className="rounded-2xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] p-4 flex flex-col justify-between">
             <div>
               <p className="text-xs font-semibold text-[var(--dk-text-subtle)]">
-                Setoran Tabungan Bulan Ini
+                Mutasi Tabungan Bulan Ini
               </p>
               <p className="text-2xl font-extrabold font-mono-num mt-2">
                 {formatRupiah(recapStats.totalSavingsMonth)}
               </p>
             </div>
             <p className="text-xs text-[var(--dk-text-subtle)] mt-3">
-              Dari {monthlyContribs.length} kali setoran · {monthlyTx.length} total transaksi bulan ini
+              {monthlyContribs.length} setoran bersama · {monthlyPersonalEntries.length} mutasi pribadi · {monthlyTx.length} transaksi
             </p>
           </div>
         </div>
@@ -634,29 +684,58 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
 
         {/* Tema Warna & Mode Gelap/Terang */}
         <section className="dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <Palette className="w-5 h-5" style={{ color: theme.from }} />
               <h2 className="text-base font-bold">Tampilan &amp; 5 Tema Gradasi</h2>
             </div>
 
-            <button
-              type="button"
-              onClick={onToggleDark}
-              className="dk-tactile h-10 px-3.5 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] hover:bg-[var(--dk-surface-hover)] text-xs font-semibold flex items-center gap-2 cursor-pointer"
-            >
-              {isDark ? (
-                <>
-                  <Sun className="w-4 h-4 text-amber-400" />
-                  <span>Mode Terang</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="w-4 h-4 text-slate-600" />
-                  <span>Mode Gelap</span>
-                </>
-              )}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !soundOn;
+                  setSoundEnabled(next);
+                  setSoundOn(next);
+                  if (next) {
+                    primeAudio();
+                    playSavingsDepositSound();
+                  }
+                }}
+                aria-label={soundOn ? 'Nonaktifkan efek suara' : 'Aktifkan efek suara'}
+                className="dk-tactile h-10 px-3 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] hover:bg-[var(--dk-surface-hover)] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                {soundOn ? (
+                  <>
+                    <Volume2 className="w-4 h-4 text-emerald-500" />
+                    <span>Suara Aktif</span>
+                  </>
+                ) : (
+                  <>
+                    <VolumeX className="w-4 h-4 text-[var(--dk-text-subtle)]" />
+                    <span>Suara Mati</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleDark}
+                className="dk-tactile h-10 px-3.5 rounded-xl border border-[var(--dk-border)] bg-[var(--dk-bg-alt)] hover:bg-[var(--dk-surface-hover)] text-xs font-semibold flex items-center gap-2 cursor-pointer"
+              >
+                {isDark ? (
+                  <>
+                    <Sun className="w-4 h-4 text-amber-400" />
+                    <span>Mode Terang</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-4 h-4 text-slate-600" />
+                    <span>Mode Gelap</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           <div className="space-y-2.5">
