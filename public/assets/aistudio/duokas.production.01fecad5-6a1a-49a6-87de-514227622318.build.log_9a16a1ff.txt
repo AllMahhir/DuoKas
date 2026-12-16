@@ -1,0 +1,12 @@
+2026-12-16T10:37:13.253Z	Initializing build environment...
+2026-12-16T10:37:33.608Z	Success: Finished initializing build environment
+2026-12-16T10:37:34.859Z	Cloning repository...
+2026-12-16T10:37:36.403Z	Restoring from dependencies cache
+2026-12-16T10:37:36.405Z	Restoring from build output cache
+2026-12-16T10:37:36.408Z	Detected the following tools from environment: bun@1.4.4, nodejs@24.22.1
+2026-12-16T10:37:36.712Z	Installing project dependencies: bun install --frozen-lockfile
+2026-12-16T10:37:36.894Z	bun install v1.4.4 (38afee6c8)
+2026-12-16T10:37:36.908Z	error: lockfile had changes, but lockfile is frozen
+2026-12-16T10:37:36.909Z	note: dependencies in package.json changed since bun.lock was saved: @types/express was removed
+2026-12-16T10:37:36.909Z	note: try re-running without --frozen-lockfile and commit the updated lockfile
+2026-12-16T10:37:36.913Z	Failed: error occurred while installing tools or dependencies
