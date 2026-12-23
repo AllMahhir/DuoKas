@@ -1,8 +1,9 @@
-const CACHE_NAME = 'nexa-pwa-v1';
+const CACHE_NAME = 'nexa-pwa-v2';
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
+  '/icon.svg',
   '/icon-192.png',
   '/icon-512.png',
 ];

@@ -1,0 +1,49 @@
+<svg width="512" height="512" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="nexa-outer" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1220" />
+      <stop offset="100%" stop-color="#111B2E" />
+    </linearGradient>
+
+    <linearGradient id="nexa-bg" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F182A" />
+      <stop offset="100%" stop-color="#1B2A46" />
+    </linearGradient>
+
+    <linearGradient id="nexa-arc-a" x1="17" y1="29" x2="44" y2="21" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC" />
+      <stop offset="55%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#6366F1" />
+    </linearGradient>
+
+    <linearGradient id="nexa-arc-b" x1="47" y1="35" x2="20" y2="43" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EEAD4" />
+      <stop offset="55%" stop-color="#2DD4BF" />
+      <stop offset="100%" stop-color="#818CF8" />
+    </linearGradient>
+
+    <radialGradient id="nexa-core" cx="30.6" cy="30.6" r="6" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="65%" stop-color="#E2E8F0" />
+      <stop offset="100%" stop-color="#94A3B8" />
+    </radialGradient>
+  </defs>
+
+  <!-- Full-bleed maskable-safe dark background -->
+  <rect x="0" y="0" width="64" height="64" fill="url(#nexa-outer)" />
+
+  <!-- Centered squircle plate inside maskable safe zone -->
+  <rect x="9" y="9" width="46" height="46" rx="13" fill="url(#nexa-bg)" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="0.9" />
+
+  <!-- Precision hairline aperture ring -->
+  <circle cx="32" cy="32" r="8.2" stroke="#E2E8F0" stroke-opacity="0.22" stroke-width="0.9" />
+
+  <!-- Upper-left flowing abstract arc -->
+  <path d="M18.69 29.65 A13.5 13.5 0 0 1 42.34 23.32" stroke="url(#nexa-arc-a)" stroke-width="5.6" stroke-linecap="round" />
+
+  <!-- Lower-right symmetrical counter-arc -->
+  <path d="M45.31 34.35 A13.5 13.5 0 0 1 21.66 40.68" stroke="url(#nexa-arc-b)" stroke-width="5.6" stroke-linecap="round" />
+
+  <!-- Luminous center nexus node -->
+  <circle cx="32" cy="32" r="4.2" fill="url(#nexa-core)" />
+</svg>
