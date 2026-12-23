@@ -16,7 +16,11 @@ import {
   getTodayIsoDate,
   parseNumberInput,
 } from '../utils/format';
-import { playWalletIncomeSound, primeAudio } from '../utils/soundEffects';
+import {
+  playExpenseSound,
+  playWalletIncomeSound,
+  primeAudio,
+} from '../utils/soundEffects';
 
 interface TransactionModalProps {
   open: boolean;
@@ -36,7 +40,13 @@ interface TransactionModalProps {
     },
     editingId?: string
   ) => Promise<MutationResult>;
-  onIncomeAdded?: (payload: { userId: UserId; amount: number; timestamp: number }) => void;
+  onTransactionAdded?: (payload: {
+    userId: UserId;
+    type: TransactionType;
+    amount: number;
+    category: string;
+    timestamp: number;
+  }) => void;
 }
 
 export const TransactionModal: React.FC<TransactionModalProps> = ({
@@ -47,7 +57,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   profiles,
   editingTransaction,
   onSave,
-  onIncomeAdded,
+  onTransactionAdded,
 }) => {
   const [type, setType] = useState<TransactionType>('expense');
   const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
@@ -97,7 +107,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       return;
     }
 
-    if (type === 'income' && !editingTransaction) {
+    if (!editingTransaction) {
       primeAudio();
     }
 
@@ -122,11 +132,17 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       return;
     }
 
-    if (!editingTransaction && type === 'income') {
-      playWalletIncomeSound();
-      onIncomeAdded?.({
+    if (!editingTransaction) {
+      if (type === 'income') {
+        playWalletIncomeSound();
+      } else {
+        playExpenseSound();
+      }
+      onTransactionAdded?.({
         userId: activeUser,
+        type,
         amount: numericAmount,
+        category,
         timestamp: Date.now(),
       });
     }
@@ -149,10 +165,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           onClick={onClose}
         >
           <motion.div
-            initial={{ opacity: 0, y: 36, scale: 0.98 }}
+            initial={{ opacity: 0, y: 32, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 24, scale: 0.98 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, y: 20, scale: 0.98 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
             className="w-full sm:max-w-lg dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[92dvh] overflow-y-auto"
           >

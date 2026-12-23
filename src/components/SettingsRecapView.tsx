@@ -20,6 +20,7 @@ import {
   GRADIENT_THEMES,
   GradientTheme,
   MutationResult,
+  PersonalSavingAccount,
   PersonalSavingEntry,
   SavingsContribution,
   SavingsGoal,
@@ -63,6 +64,7 @@ interface SettingsRecapViewProps {
   transactions: Transaction[];
   goals: SavingsGoal[];
   contributions: SavingsContribution[];
+  personalSavings?: PersonalSavingAccount[];
   personalSavingEntries?: PersonalSavingEntry[];
 }
 
@@ -86,6 +88,7 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
   transactions,
   goals,
   contributions,
+  personalSavings = [],
   personalSavingEntries = [],
 }) => {
   const now = new Date();
@@ -263,10 +266,13 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
     exportMonthlyPdf({
       month: selectedMonth,
       year: selectedYear,
+      roomName,
+      roomCode,
       profiles,
       transactions: monthlyTx,
       goals,
       contributions: monthlyContribs,
+      personalAccounts: personalSavings,
       personalEntries: monthlyPersonalEntries,
       accentHex: theme.from,
     });
@@ -326,7 +332,7 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
               Rekap Periode {MONTH_NAMES_ID[selectedMonth]} {selectedYear}
             </h2>
             <p className="text-xs text-[var(--dk-text-subtle)] mt-0.5">
-              Pilih bulan dan tahun untuk meninjau laporan serta mengunduh dokumen PDF
+              Laporan PDF mencakup grafik garis harian (arus kas &amp; tabungan), ringkasan kategori, dan daftar transaksi padat
             </p>
           </div>
 

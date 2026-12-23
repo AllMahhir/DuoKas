@@ -31,6 +31,7 @@ import {
   MONTH_NAMES_ID,
 } from '../utils/format';
 import { AnimatedNumber } from './AnimatedNumber';
+import { ParticleBurst } from './ParticleBurst';
 
 interface DashboardViewProps {
   theme: GradientTheme;
@@ -139,7 +140,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <motion.section
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
         className="relative overflow-hidden rounded-3xl p-5 sm:p-8 text-white shadow-lg"
         style={{ background: theme.gradient }}
       >
@@ -212,20 +213,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           ).map((u) => {
             const isActive = activeUser === u.id;
             const isWalletBursting = walletBurst?.userId === u.id;
+            const isIncomeBurst = isWalletBursting && walletBurst?.type === 'income';
+            const isExpenseBurst = isWalletBursting && walletBurst?.type === 'expense';
             return (
               <div
                 key={u.id}
                 className={`relative dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 transition-colors ${
-                  isWalletBursting ? 'dk-card-pulse' : ''
+                  isIncomeBurst
+                    ? 'dk-card-pulse'
+                    : isExpenseBurst
+                    ? 'dk-card-pulse-expense'
+                    : ''
                 }`}
               >
                 {isWalletBursting && walletBurst && (
-                  <span
-                    key={walletBurst.timestamp}
-                    className="dk-float-badge absolute right-5 top-3 px-3 py-1 rounded-xl bg-emerald-500 text-white text-xs font-bold font-mono-num shadow-md pointer-events-none z-10"
-                  >
-                    +{formatRupiah(walletBurst.amount)}
-                  </span>
+                  <>
+                    <ParticleBurst
+                      triggerKey={walletBurst.timestamp}
+                      variant={walletBurst.type}
+                      accentFrom={theme.from}
+                      accentTo={theme.to}
+                      className="right-14 top-8"
+                    />
+                    <span
+                      key={walletBurst.timestamp}
+                      className={`absolute right-5 px-3 py-1 rounded-xl text-white text-xs font-bold font-mono-num shadow-md pointer-events-none z-20 ${
+                        isIncomeBurst
+                          ? 'dk-float-badge top-3 bg-emerald-500'
+                          : 'dk-float-badge-down top-5 bg-rose-500'
+                      }`}
+                    >
+                      {isIncomeBurst ? '+' : '-'}
+                      {formatRupiah(walletBurst.amount)}
+                    </span>
+                  </>
                 )}
 
                 <div className="flex items-center justify-between gap-3 mb-4">
@@ -272,7 +293,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span>Pemasukan</span>
                     </div>
                     <p className="text-xs sm:text-sm font-bold font-mono-num text-emerald-600 dark:text-emerald-400 min-[440px]:mt-1">
-                      {formatRupiah(u.stats.income)}
+                      <AnimatedNumber
+                        value={u.stats.income}
+                        formatter={(val) => formatRupiah(Math.round(val))}
+                      />
                     </p>
                   </div>
                   <div className="min-w-0 flex items-center justify-between min-[440px]:block">
@@ -281,7 +305,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span>Pengeluaran</span>
                     </div>
                     <p className="text-xs sm:text-sm font-bold font-mono-num text-red-600 dark:text-red-400 min-[440px]:mt-1">
-                      {formatRupiah(u.stats.expense)}
+                      <AnimatedNumber
+                        value={u.stats.expense}
+                        formatter={(val) => formatRupiah(Math.round(val))}
+                      />
                     </p>
                   </div>
                   <div className="min-w-0 flex items-center justify-between min-[440px]:block">
@@ -294,9 +321,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         u.stats.saved < 0 ? 'text-emerald-600 dark:text-emerald-400' : ''
                       }`}
                     >
-                      {u.stats.saved < 0
-                        ? `+${formatRupiah(Math.abs(u.stats.saved))}`
-                        : formatRupiah(u.stats.saved)}
+                      <AnimatedNumber
+                        value={u.stats.saved}
+                        formatter={(val) => {
+                          const rounded = Math.round(val);
+                          return rounded < 0
+                            ? `+${formatRupiah(Math.abs(rounded))}`
+                            : formatRupiah(rounded);
+                        }}
+                      />
                     </p>
                   </div>
                 </div>
@@ -364,7 +397,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
                     <div className="h-2.5 rounded-full bg-[var(--dk-bg-alt)] overflow-hidden mt-2">
                       <div
-                        className="h-full rounded-full transition-all duration-500"
+                        className="h-full rounded-full transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
                         style={{ width: `${pct}%`, background: theme.gradient }}
                       />
                     </div>

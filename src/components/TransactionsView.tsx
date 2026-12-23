@@ -7,6 +7,7 @@ import {
   TransactionType,
   UserId,
   UserProfile,
+  WalletBurstEffect,
 } from '../types';
 import {
   formatDateId,
@@ -14,7 +15,9 @@ import {
   getMonthYearKey,
   MONTH_NAMES_ID,
 } from '../utils/format';
+import { AnimatedNumber } from './AnimatedNumber';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
+import { ParticleBurst } from './ParticleBurst';
 import { ThemedSelect } from './ThemedSelect';
 
 interface TransactionsViewProps {
@@ -23,6 +26,7 @@ interface TransactionsViewProps {
   currentUid?: string | null;
   profiles: UserProfile[];
   transactions: Transaction[];
+  walletBurst?: WalletBurstEffect | null;
   onOpenNew: () => void;
   onEdit: (tx: Transaction) => void;
   onDelete: (id: string, confirmText: string) => Promise<MutationResult>;
@@ -34,6 +38,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   currentUid,
   profiles,
   transactions,
+  walletBurst,
   onOpenNew,
   onEdit,
   onDelete,
@@ -216,19 +221,63 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           </div>
         </div>
 
-        {/* Filtered summary line */}
-        <div className="pt-3 border-t border-[var(--dk-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+        {/* Filtered summary line with expressive transaction feedback */}
+        <div
+          className={`relative pt-3 border-t border-[var(--dk-border)] flex flex-wrap items-center justify-between gap-2 text-xs rounded-xl transition-colors ${
+            walletBurst?.type === 'income'
+              ? 'dk-card-pulse'
+              : walletBurst?.type === 'expense'
+              ? 'dk-card-pulse-expense'
+              : ''
+          }`}
+        >
+          {walletBurst && (
+            <>
+              <ParticleBurst
+                triggerKey={walletBurst.timestamp}
+                variant={walletBurst.type}
+                accentFrom={theme.from}
+                accentTo={theme.to}
+                className="right-16 top-1"
+              />
+              <span
+                key={walletBurst.timestamp}
+                className={`absolute right-2 px-2.5 py-1 rounded-xl text-white text-xs font-bold font-mono-num shadow-md pointer-events-none z-20 ${
+                  walletBurst.type === 'income'
+                    ? 'dk-float-badge -top-5 bg-emerald-500'
+                    : 'dk-float-badge-down top-0 bg-rose-500'
+                }`}
+              >
+                {walletBurst.type === 'income' ? '+' : '-'}
+                {formatRupiah(walletBurst.amount)}
+              </span>
+            </>
+          )}
           <span className="text-[var(--dk-text-subtle)]">
-            Menampilkan <strong className="text-[var(--dk-text)]">{filtered.length}</strong> transaksi
+            Menampilkan <strong className="text-[var(--dk-text)] font-mono-num">{filtered.length}</strong> transaksi
           </span>
           <div className="flex flex-wrap items-center gap-4 font-mono-num font-semibold">
             <span className="text-emerald-600 dark:text-emerald-400">
-              Masuk: {formatRupiah(summary.income)}
+              Masuk:{' '}
+              <AnimatedNumber
+                value={summary.income}
+                formatter={(val) => formatRupiah(Math.round(val))}
+              />
             </span>
             <span className="text-red-600 dark:text-red-400">
-              Keluar: {formatRupiah(summary.expense)}
+              Keluar:{' '}
+              <AnimatedNumber
+                value={summary.expense}
+                formatter={(val) => formatRupiah(Math.round(val))}
+              />
             </span>
-            <span>Selisih: {formatRupiah(summary.net)}</span>
+            <span>
+              Selisih:{' '}
+              <AnimatedNumber
+                value={summary.net}
+                formatter={(val) => formatRupiah(Math.round(val))}
+              />
+            </span>
           </div>
         </div>
       </div>

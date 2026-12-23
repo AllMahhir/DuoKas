@@ -174,6 +174,14 @@ export function playSavingsWithdrawSound(): void {
   ]);
 }
 
+/** Soft descending two-tone tick when recording an expense */
+export function playExpenseSound(): void {
+  playSequence([
+    { freq: 523.25, startOffset: 0, duration: 0.11, gain: 0.16, type: 'sine' }, // C5
+    { freq: 392.0, startOffset: 0.065, duration: 0.17, gain: 0.18, type: 'triangle' }, // G4
+  ]);
+}
+
 /** Celebratory fanfare when reaching 100% of a savings target */
 export function playGoalCompleteSound(): void {
   playSequence([

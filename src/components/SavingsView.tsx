@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   DepositBurstEffect,
+  FeedbackToastKind,
   GradientTheme,
   MutationResult,
   PersonalBurstEffect,
@@ -44,6 +45,7 @@ import {
 } from '../utils/soundEffects';
 import { AnimatedNumber } from './AnimatedNumber';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
+import { ParticleBurst } from './ParticleBurst';
 
 interface SavingsViewProps {
   theme: GradientTheme;
@@ -98,22 +100,8 @@ interface SavingsViewProps {
     }
   ) => Promise<MutationResult>;
   onDeletePersonalEntry: (id: string, confirmText: string) => Promise<MutationResult>;
+  onNotifyFeedback?: (kind: FeedbackToastKind, title: string, amountLabel: string) => void;
 }
-
-const PARTICLE_VECTORS = [
-  { x: -110, y: -70, rotate: 45, size: 10 },
-  { x: -75, y: -105, rotate: 120, size: 8 },
-  { x: -20, y: -120, rotate: 20, size: 11 },
-  { x: 30, y: -115, rotate: 75, size: 9 },
-  { x: 90, y: -95, rotate: 140, size: 10 },
-  { x: 120, y: -45, rotate: 50, size: 8 },
-  { x: -125, y: 15, rotate: 95, size: 9 },
-  { x: 125, y: 20, rotate: 160, size: 10 },
-  { x: -85, y: 75, rotate: 30, size: 8 },
-  { x: 85, y: 70, rotate: 110, size: 9 },
-  { x: -30, y: 95, rotate: 65, size: 7 },
-  { x: 40, y: 90, rotate: 15, size: 8 },
-];
 
 export const SavingsView: React.FC<SavingsViewProps> = ({
   theme,
@@ -139,6 +127,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
   onAddPersonalEntry,
   onUpdatePersonalEntry,
   onDeletePersonalEntry,
+  onNotifyFeedback,
 }) => {
   const user1 = profiles.find((p) => p.id === 'user_1')?.display_name ?? 'Pengguna 1';
   const user2 = profiles.find((p) => p.id === 'user_2')?.display_name ?? 'Pengguna 2';
@@ -321,8 +310,18 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
         nextTotal >= depositGoal.target_amount;
       if (reachedTarget) {
         playGoalCompleteSound();
+        onNotifyFeedback?.(
+          'goal_complete',
+          `Target tercapai · ${depositGoal.title}`,
+          `+${formatRupiah(amount)}`
+        );
       } else {
         playSavingsDepositSound();
+        onNotifyFeedback?.(
+          'shared_deposit',
+          `Setor · ${depositGoal.title}`,
+          `+${formatRupiah(amount)}`
+        );
       }
       setBurstEffect({
         goalId: depositGoal.id,
@@ -472,11 +471,26 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
       if (personalEntryType === 'deposit') {
         if (reachedTarget) {
           playGoalCompleteSound();
+          onNotifyFeedback?.(
+            'goal_complete',
+            `Target pribadi tercapai · ${activePersonalAccount.title}`,
+            `+${formatRupiah(amount)}`
+          );
         } else {
           playSavingsDepositSound();
+          onNotifyFeedback?.(
+            'personal_deposit',
+            `Tabungan pribadi · ${activePersonalAccount.title}`,
+            `+${formatRupiah(amount)}`
+          );
         }
       } else {
         playSavingsWithdrawSound();
+        onNotifyFeedback?.(
+          'personal_withdraw',
+          `Kembali ke dompet · ${activePersonalAccount.title}`,
+          `+${formatRupiah(amount)}`
+        );
       }
 
       setPersonalBurstEffect({
@@ -619,38 +633,22 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
             return (
               <article
                 key={goal.id}
-                className="relative dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 overflow-visible transition-shadow duration-300"
+                className={`relative dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 overflow-visible transition-shadow duration-300 ${
+                  isBursting ? 'dk-card-pulse-accent' : ''
+                }`}
               >
-                {/* 100% Target Reached Geometric Particle Burst */}
-                <AnimatePresence>
-                  {isBursting && burstEffect.reachedTarget && (
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 flex items-center justify-center pointer-events-none z-20"
-                    >
-                      {PARTICLE_VECTORS.map((vec, idx) => (
-                        <motion.span
-                          key={`${burstEffect.timestamp}-${idx}`}
-                          initial={{ x: 0, y: 0, scale: 0.4, opacity: 1, rotate: 0 }}
-                          animate={{
-                            x: vec.x,
-                            y: vec.y,
-                            scale: [0.6, 1.15, 0],
-                            opacity: [1, 1, 0],
-                            rotate: vec.rotate,
-                          }}
-                          transition={{ duration: 1.15, ease: [0.16, 1, 0.3, 1] }}
-                          className="absolute rounded-sm"
-                          style={{
-                            width: vec.size,
-                            height: vec.size,
-                            background: idx % 2 === 0 ? theme.from : theme.to,
-                          }}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </AnimatePresence>
+                {/* Micro-particles on every deposit & full celebration on 100% */}
+                {isBursting && burstEffect && (
+                  <ParticleBurst
+                    triggerKey={burstEffect.timestamp}
+                    variant={burstEffect.reachedTarget ? 'goal_complete' : 'deposit'}
+                    accentFrom={theme.from}
+                    accentTo={theme.to}
+                    className={
+                      burstEffect.reachedTarget ? 'inset-0' : 'right-16 top-16'
+                    }
+                  />
+                )}
 
                 {/* Card Header */}
                 <div className="flex items-start justify-between gap-3">
@@ -953,39 +951,33 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                   <article
                     key={account.id}
                     className={`relative dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-6 overflow-visible transition-shadow duration-300 ${
-                      isPersonalBursting ? 'dk-card-pulse' : ''
+                      isPersonalBursting
+                        ? personalBurstEffect?.entryType === 'withdraw'
+                          ? 'dk-card-pulse-expense'
+                          : 'dk-card-pulse-accent'
+                        : ''
                     }`}
                   >
-                    {/* 100% Personal Target Reached Geometric Particle Burst */}
-                    <AnimatePresence>
-                      {isPersonalBursting && personalBurstEffect.reachedTarget && (
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-0 flex items-center justify-center pointer-events-none z-20"
-                        >
-                          {PARTICLE_VECTORS.map((vec, idx) => (
-                            <motion.span
-                              key={`${personalBurstEffect.timestamp}-${idx}`}
-                              initial={{ x: 0, y: 0, scale: 0.4, opacity: 1, rotate: 0 }}
-                              animate={{
-                                x: vec.x,
-                                y: vec.y,
-                                scale: [0.6, 1.15, 0],
-                                opacity: [1, 1, 0],
-                                rotate: vec.rotate,
-                              }}
-                              transition={{ duration: 1.15, ease: [0.16, 1, 0.3, 1] }}
-                              className="absolute rounded-sm"
-                              style={{
-                                width: vec.size,
-                                height: vec.size,
-                                background: idx % 2 === 0 ? theme.from : theme.to,
-                              }}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </AnimatePresence>
+                    {/* Micro-particles on every deposit/withdraw & celebration on 100% */}
+                    {isPersonalBursting && personalBurstEffect && (
+                      <ParticleBurst
+                        triggerKey={personalBurstEffect.timestamp}
+                        variant={
+                          personalBurstEffect.reachedTarget
+                            ? 'goal_complete'
+                            : personalBurstEffect.entryType === 'withdraw'
+                            ? 'withdraw'
+                            : 'deposit'
+                        }
+                        accentFrom={theme.from}
+                        accentTo={theme.to}
+                        className={
+                          personalBurstEffect.reachedTarget
+                            ? 'inset-0'
+                            : 'right-16 top-16'
+                        }
+                      />
+                    )}
 
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
@@ -1053,8 +1045,10 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                       {isPersonalBursting && personalBurstEffect && (
                         <span
                           key={personalBurstEffect.timestamp}
-                          className={`dk-float-badge absolute right-0 -top-6 px-3 py-1 rounded-xl text-white text-xs font-bold font-mono-num shadow-md pointer-events-none ${
-                            personalBurstEffect.entryType === 'withdraw' ? 'bg-amber-600' : ''
+                          className={`absolute right-0 px-3 py-1 rounded-xl text-white text-xs font-bold font-mono-num shadow-md pointer-events-none z-20 ${
+                            personalBurstEffect.entryType === 'withdraw'
+                              ? 'dk-float-badge-down top-1 bg-amber-600'
+                              : 'dk-float-badge -top-6'
                           }`}
                           style={
                             personalBurstEffect.entryType === 'deposit'
@@ -1253,9 +1247,10 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
             onClick={() => setGoalModalOpen(false)}
           >
             <motion.div
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 26, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 18, scale: 0.98 }}
+              transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
               onClick={(e) => e.stopPropagation()}
               className="w-full sm:max-w-md dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[90dvh] overflow-y-auto"
             >
@@ -1348,9 +1343,10 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
             onClick={() => setDepositGoal(null)}
           >
             <motion.div
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 26, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 18, scale: 0.98 }}
+              transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
               onClick={(e) => e.stopPropagation()}
               className="w-full sm:max-w-md dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[90dvh] overflow-y-auto"
             >
@@ -1563,9 +1559,10 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
             onClick={() => setPersonalAccountModalOpen(false)}
           >
             <motion.div
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 26, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 18, scale: 0.98 }}
+              transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
               onClick={(e) => e.stopPropagation()}
               className="w-full sm:max-w-md dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[90dvh] overflow-y-auto"
             >
@@ -1661,9 +1658,10 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
             }}
           >
             <motion.div
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 26, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 18, scale: 0.98 }}
+              transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
               onClick={(e) => e.stopPropagation()}
               className="w-full sm:max-w-md dk-surface border border-[var(--dk-border)] rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl max-h-[90dvh] overflow-y-auto"
             >

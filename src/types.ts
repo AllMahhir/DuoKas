@@ -209,8 +209,25 @@ export interface PersonalBurstEffect {
 
 export interface WalletBurstEffect {
   userId: UserId;
+  type: TransactionType;
   amount: number;
+  category?: string;
   timestamp: number;
+}
+
+export type FeedbackToastKind =
+  | 'income'
+  | 'expense'
+  | 'shared_deposit'
+  | 'personal_deposit'
+  | 'personal_withdraw'
+  | 'goal_complete';
+
+export interface FeedbackToastPayload {
+  id: number;
+  kind: FeedbackToastKind;
+  title: string;
+  amountLabel: string;
 }
 
 export interface MutationResult {

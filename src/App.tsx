@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, DoorOpen, RefreshCw, X } from 'lucide-react';
 import { DashboardView } from './components/DashboardView';
+import { FeedbackToast } from './components/FeedbackToast';
 import { GoogleAuthGate } from './components/GoogleAuthGate';
 import { RoleSelectGate } from './components/RoleSelectGate';
 import { RoomLobby } from './components/RoomLobby';
@@ -13,6 +14,8 @@ import { TransactionModal } from './components/TransactionModal';
 import { TransactionsView } from './components/TransactionsView';
 import { RoomSessionTicket, useDuoKasStore } from './hooks/useDuoKasStore';
 import {
+  FeedbackToastKind,
+  FeedbackToastPayload,
   GRADIENT_THEMES,
   NavSection,
   ThemeId,
@@ -21,6 +24,7 @@ import {
   UserId,
   WalletBurstEffect,
 } from './types';
+import { formatRupiah } from './utils/format';
 
 // Only non-sensitive UI visual preferences are persisted in localStorage.
 // Authentication sessions, room access, and PIN checks are strictly server-verified in memory.
@@ -62,6 +66,7 @@ export default function App() {
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [walletBurst, setWalletBurst] = useState<WalletBurstEffect | null>(null);
+  const [toast, setToast] = useState<FeedbackToastPayload | null>(null);
 
   const store = useDuoKasStore();
 
@@ -69,9 +74,24 @@ export default function App() {
     if (!walletBurst) return;
     const timer = setTimeout(() => {
       setWalletBurst(null);
-    }, 2200);
+    }, 2000);
     return () => clearTimeout(timer);
   }, [walletBurst]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => {
+      setToast(null);
+    }, 2400);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const showFeedbackToast = useCallback(
+    (kind: FeedbackToastKind, title: string, amountLabel: string) => {
+      setToast({ id: Date.now(), kind, title, amountLabel });
+    },
+    []
+  );
 
   const activeTheme = useMemo(
     () => GRADIENT_THEMES.find((t) => t.id === themeId) ?? GRADIENT_THEMES[0],
@@ -311,6 +331,7 @@ export default function App() {
                     currentUid={store.authUser?.uid}
                     profiles={store.profiles}
                     transactions={store.transactions}
+                    walletBurst={walletBurst}
                     onOpenNew={() => {
                       setEditingTx(null);
                       setTxModalOpen(true);
@@ -355,6 +376,7 @@ export default function App() {
                     onAddPersonalEntry={store.addPersonalSavingEntry}
                     onUpdatePersonalEntry={store.updatePersonalSavingEntry}
                     onDeletePersonalEntry={store.deletePersonalSavingEntry}
+                    onNotifyFeedback={showFeedbackToast}
                   />
                 )}
 
@@ -379,6 +401,7 @@ export default function App() {
                     transactions={store.transactions}
                     goals={store.goals}
                     contributions={store.contributions}
+                    personalSavings={store.personalSavings}
                     personalSavingEntries={store.personalSavingEntries}
                   />
                 )}
@@ -397,8 +420,25 @@ export default function App() {
             profiles={store.profiles}
             editingTransaction={editingTx}
             onSave={handleSaveTransaction}
-            onIncomeAdded={setWalletBurst}
+            onTransactionAdded={(payload) => {
+              setWalletBurst(payload);
+              if (payload.type === 'income') {
+                showFeedbackToast(
+                  'income',
+                  `Pemasukan · ${payload.category}`,
+                  `+${formatRupiah(payload.amount)}`
+                );
+              } else {
+                showFeedbackToast(
+                  'expense',
+                  `Pengeluaran · ${payload.category}`,
+                  `-${formatRupiah(payload.amount)}`
+                );
+              }
+            }}
           />
+
+          <FeedbackToast toast={toast} theme={activeTheme} />
 
           {/* Short confirmation modal for leaving / switching Room without deleting data */}
           <AnimatePresence>

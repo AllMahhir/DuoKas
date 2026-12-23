@@ -151,23 +151,42 @@
   pointer-events: none;
 }
 
-/* Floating +Rp / -Rp badge animation */
+/* Floating +Rp / -Rp badge animations */
 @keyframes dk-float-up {
   0% {
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.92);
+    transform: translate3d(0, 8px, 0) scale(0.9);
   }
-  20% {
+  18% {
     opacity: 1;
     transform: translate3d(0, -2px, 0) scale(1);
   }
-  80% {
+  78% {
     opacity: 1;
-    transform: translate3d(0, -20px, 0) scale(1);
+    transform: translate3d(0, -22px, 0) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translate3d(0, -30px, 0) scale(0.97);
+    transform: translate3d(0, -34px, 0) scale(0.96);
+  }
+}
+
+@keyframes dk-float-down {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.9);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, 2px, 0) scale(1);
+  }
+  78% {
+    opacity: 1;
+    transform: translate3d(0, 18px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0) scale(0.96);
   }
 }
 
@@ -176,15 +195,20 @@
   will-change: transform, opacity;
 }
 
-/* Subtle celebration ring pulse for wallet and savings cards */
+.dk-float-badge-down {
+  animation: dk-float-down 1.75s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* Subtle celebration ring pulses for wallet and savings cards */
 @keyframes dk-card-pulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.28);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.3);
     transform: scale(1);
   }
   38% {
-    box-shadow: 0 0 0 7px rgba(16, 185, 129, 0.1);
-    transform: scale(1.007);
+    box-shadow: 0 0 0 7px rgba(16, 185, 129, 0.12);
+    transform: scale(1.006);
   }
   100% {
     box-shadow: 0 0 0 14px rgba(16, 185, 129, 0);
@@ -192,9 +216,57 @@
   }
 }
 
+@keyframes dk-card-pulse-expense {
+  0% {
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.28);
+    transform: scale(1);
+  }
+  38% {
+    box-shadow: 0 0 0 7px rgba(244, 63, 94, 0.1);
+    transform: scale(0.996);
+  }
+  100% {
+    box-shadow: 0 0 0 14px rgba(244, 63, 94, 0);
+    transform: scale(1);
+  }
+}
+
+@keyframes dk-card-pulse-accent {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--dk-accent-from) 32%, transparent);
+    transform: scale(1);
+  }
+  38% {
+    box-shadow: 0 0 0 7px color-mix(in srgb, var(--dk-accent-from) 12%, transparent);
+    transform: scale(1.006);
+  }
+  100% {
+    box-shadow: 0 0 0 14px transparent;
+    transform: scale(1);
+  }
+}
+
 .dk-card-pulse {
-  animation: dk-card-pulse 1050ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+  animation: dk-card-pulse 1000ms cubic-bezier(0.22, 1, 0.36, 1) 1;
   will-change: transform, box-shadow;
+}
+
+.dk-card-pulse-expense {
+  animation: dk-card-pulse-expense 950ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+  will-change: transform, box-shadow;
+}
+
+.dk-card-pulse-accent {
+  animation: dk-card-pulse-accent 1000ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+  will-change: transform, box-shadow;
+}
+
+/* Crisp keyboard accessibility rings */
+button:focus-visible,
+a:focus-visible,
+[role='button']:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--dk-accent-from) 70%, transparent);
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -203,7 +275,10 @@
   }
   .dk-shimmer-bar.is-surging::after,
   .dk-float-badge,
-  .dk-card-pulse {
+  .dk-float-badge-down,
+  .dk-card-pulse,
+  .dk-card-pulse-expense,
+  .dk-card-pulse-accent {
     animation: none;
   }
 }
