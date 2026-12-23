@@ -335,7 +335,7 @@ export function exportMonthlyPdf({
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
-  doc.text('DuoKas', marginX, 13.5);
+  doc.text('Nexa', marginX, 13.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
@@ -744,7 +744,7 @@ export function exportMonthlyPdf({
     doc.setFontSize(7.2);
     doc.setTextColor(120, 113, 108);
     doc.text(
-      `DuoKas · Laporan ${periodLabel}${roomCode ? ` · ${roomCode}` : ''}`,
+      `Nexa · Laporan ${periodLabel}${roomCode ? ` · ${roomCode}` : ''}`,
       marginX,
       291
     );
@@ -757,7 +757,7 @@ export function exportMonthlyPdf({
   void formatDateId;
 
   const safeFileMonth = String(month + 1).padStart(2, '0');
-  doc.save(`DuoKas_Laporan_${year}_${safeFileMonth}.pdf`);
+  doc.save(`Nexa_Laporan_${year}_${safeFileMonth}.pdf`);
 }
 
 export function exportTransactionsCsv(
@@ -795,7 +795,7 @@ export function exportTransactionsCsv(
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `DuoKas_Transaksi_${filenameSuffix}.csv`;
+  link.download = `Nexa_Transaksi_${filenameSuffix}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

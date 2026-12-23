@@ -83,7 +83,7 @@ export class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: unknown, info: React.ErrorInfo) {
-    console.error('DuoKas ErrorBoundary caught error:', error, info.componentStack);
+    console.error('Nexa ErrorBoundary caught error:', error, info.componentStack);
   }
 
   render() {
@@ -132,7 +132,7 @@ export class ErrorBoundary extends React.Component<
             style={{ background: 'var(--dk-gradient, linear-gradient(135deg, #1D4ED8, #06B6D4))' }}
           >
             <RefreshCw className="w-4 h-4" />
-            <span>Muat Ulang DuoKas</span>
+            <span>Muat Ulang Nexa</span>
           </button>
         </div>
       </div>

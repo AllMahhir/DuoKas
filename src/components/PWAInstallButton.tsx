@@ -51,7 +51,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-xs font-bold leading-tight">
-              Instal Aplikasi DuoKas
+              Instal Aplikasi Nexa
             </span>
             <span className="block text-[11px] text-[var(--dk-text-subtle)] mt-0.5 truncate">
               Buka layar penuh tanpa bar browser
@@ -84,7 +84,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           <div>
             <h2 className="text-base font-bold">Instal Aplikasi ke Layar Utama (PWA)</h2>
             <p className="text-xs text-[var(--dk-text-subtle)] mt-1 leading-relaxed max-w-xl">
-              Pasang DuoKas di Android atau iPhone untuk pengalaman layar penuh tanpa bilah alamat browser.
+              Pasang Nexa di Android atau iPhone untuk pengalaman layar penuh tanpa bilah alamat browser.
             </p>
           </div>
         </div>
@@ -126,7 +126,7 @@ const InstallGuideModal: React.FC<{
     >
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-base font-bold">
-          {isIOS ? 'Instal di iPhone / iPad' : 'Instal DuoKas di Ponsel'}
+          {isIOS ? 'Instal di iPhone / iPad' : 'Instal Nexa di Ponsel'}
         </h3>
         <button
           type="button"
@@ -148,13 +148,13 @@ const InstallGuideModal: React.FC<{
             Gulir ke bawah dan pilih <strong>Tambah ke Layar Utama (Add to Home Screen)</strong>.
           </li>
           <li>
-            Ketuk <strong>Tambah</strong> untuk membuka DuoKas dalam mode layar penuh.
+            Ketuk <strong>Tambah</strong> untuk membuka Nexa dalam mode layar penuh.
           </li>
         </ol>
       ) : (
         <ol className="text-xs sm:text-sm text-[var(--dk-text-muted)] space-y-2 leading-relaxed list-decimal pl-4">
           <li>
-            Buka tautan DuoKas langsung di tab <strong>Google Chrome</strong> (bukan di dalam frame pratinjau).
+            Buka tautan Nexa langsung di tab <strong>Google Chrome</strong> (bukan di dalam frame pratinjau).
           </li>
           <li>
             Ketuk ikon menu titik tiga <strong>(⋮)</strong> di pojok kanan atas Chrome.

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { LogIn, ShieldCheck } from 'lucide-react';
 import { GradientTheme, MutationResult } from '../types';
-import { DuoKasLogo } from './DuoKasLogo';
+import { NexaLogo } from './NexaLogo';
 
 interface GoogleAuthGateProps {
   theme: GradientTheme;
@@ -39,8 +39,8 @@ export const GoogleAuthGate: React.FC<GoogleAuthGateProps> = ({
         className="my-auto w-full max-w-md dk-surface border border-[var(--dk-border)] rounded-3xl p-6 sm:p-8 shadow-sm text-center"
       >
         <div className="flex items-center justify-center gap-2.5 mb-4">
-          <DuoKasLogo size={42} theme={theme} />
-          <span className="text-2xl font-extrabold tracking-tight">DuoKas</span>
+          <NexaLogo size={42} />
+          <span className="text-2xl font-extrabold tracking-tight">Nexa</span>
         </div>
 
         <div
@@ -54,7 +54,7 @@ export const GoogleAuthGate: React.FC<GoogleAuthGateProps> = ({
           Masuk untuk Sinkronisasi Cloud
         </h1>
         <p className="text-xs sm:text-sm text-[var(--dk-text-subtle)] mt-2 leading-relaxed">
-          Gunakan akun Google Anda untuk mengakses Room DuoKas, mencatat pemasukan &amp; pengeluaran, serta menyinkronkan tabungan bersama secara real-time.
+          Gunakan akun Google Anda untuk mengakses Room Nexa, mencatat pemasukan &amp; pengeluaran, serta menyinkronkan tabungan bersama secara real-time.
         </p>
 
         {displayError && (

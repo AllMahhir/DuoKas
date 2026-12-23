@@ -1,20 +1,20 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { GradientTheme } from '../types';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 interface SplashScreenProps {
-  theme: GradientTheme;
   isDataReady: boolean;
   onComplete: () => void;
 }
 
+const EASE_OUT_EXPO: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
 export const SplashScreen: React.FC<SplashScreenProps> = ({
-  theme,
   isDataReady,
   onComplete,
 }) => {
   const [minElapsed, setMinElapsed] = useState(false);
   const [visible, setVisible] = useState(true);
+  const prefersReduced = useReducedMotion();
   const uid = useId().replace(/:/g, '');
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
@@ -22,17 +22,17 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
   useEffect(() => {
     const minTimer = window.setTimeout(() => {
       setMinElapsed(true);
-    }, 1300);
+    }, prefersReduced ? 650 : 1650);
 
     const maxCapTimer = window.setTimeout(() => {
       setVisible(false);
-    }, 4000);
+    }, 4200);
 
     return () => {
       window.clearTimeout(minTimer);
       window.clearTimeout(maxCapTimer);
     };
-  }, []);
+  }, [prefersReduced]);
 
   useEffect(() => {
     if (!minElapsed || !isDataReady) return;
@@ -43,7 +43,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
     if (visible) return;
     const doneTimer = window.setTimeout(() => {
       onCompleteRef.current();
-    }, 320);
+    }, 420);
     return () => window.clearTimeout(doneTimer);
   }, [visible]);
 
@@ -51,199 +51,269 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
     <AnimatePresence>
       {visible && (
         <motion.div
-          key="duokas-splash"
+          key="nexa-splash"
           initial={{ opacity: 1 }}
           exit={{
             opacity: 0,
-            transition: { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
+            scale: prefersReduced ? 1 : 1.025,
+            transition: { duration: 0.4, ease: EASE_OUT_EXPO },
           }}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center dk-bg select-none overflow-hidden px-6"
+          className="fixed inset-0 w-screen h-[100dvh] z-50 flex flex-col items-center justify-center select-none overflow-hidden"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 44%, #152238 0%, #0B1220 55%, #070B14 100%)',
+          }}
         >
-          {/* Ambient radial glow + expanding geometric pulse ring */}
+          {/* Ambient fixed-palette halos (independent of app theme) */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.7 }}
-            animate={{ opacity: 0.24, scale: 1.15 }}
-            transition={{ duration: 0.95, ease: [0.16, 1, 0.3, 1] }}
-            className="absolute w-72 h-72 sm:w-80 sm:h-80 rounded-full blur-3xl pointer-events-none"
-            style={{ background: theme.gradient }}
-          />
-          <motion.div
-            initial={{ opacity: 0.4, scale: 0.6 }}
-            animate={{ opacity: 0, scale: 1.7 }}
-            transition={{ duration: 1.1, delay: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="absolute w-36 h-36 sm:w-44 sm:h-44 rounded-[32px] border-2 pointer-events-none"
-            style={{ borderColor: theme.to }}
+            aria-hidden="true"
+            initial={{ opacity: 0, scale: 0.72 }}
+            animate={{
+              opacity: prefersReduced ? 0.22 : [0, 0.28, 0.2],
+              scale: prefersReduced ? 1 : [0.72, 1.08, 1],
+            }}
+            transition={{ duration: 1.5, ease: EASE_OUT_EXPO }}
+            className="absolute w-[340px] h-[340px] sm:w-[460px] sm:h-[460px] rounded-full blur-3xl pointer-events-none"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(56,189,248,0.34) 0%, rgba(99,102,241,0.18) 46%, transparent 72%)',
+            }}
           />
 
-          <div className="relative flex flex-col items-center">
+          {/* Subtle expanding concentric pulse rings */}
+          {!prefersReduced && (
+            <>
+              <motion.div
+                aria-hidden="true"
+                initial={{ opacity: 0.45, scale: 0.55 }}
+                animate={{ opacity: 0, scale: 2.15 }}
+                transition={{ duration: 1.55, delay: 0.22, ease: EASE_OUT_EXPO }}
+                className="absolute w-32 h-32 sm:w-40 sm:h-40 rounded-full border border-sky-400/35 pointer-events-none"
+              />
+              <motion.div
+                aria-hidden="true"
+                initial={{ opacity: 0.35, scale: 0.6 }}
+                animate={{ opacity: 0, scale: 1.85 }}
+                transition={{ duration: 1.4, delay: 0.42, ease: EASE_OUT_EXPO }}
+                className="absolute w-32 h-32 sm:w-40 sm:h-40 rounded-full border border-teal-300/30 pointer-events-none"
+              />
+            </>
+          )}
+
+          {/* Centered Emblem + Wordmark Stack */}
+          <div className="relative flex flex-col items-center justify-center px-6">
             <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
-              className="relative w-24 h-24 sm:w-28 sm:h-28 flex items-center justify-center overflow-hidden rounded-[28px] sm:rounded-[32px] border border-[var(--dk-border)] dk-surface shadow-xl"
+              initial={prefersReduced ? { opacity: 1 } : { opacity: 0, scale: 0.84 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.65, ease: EASE_OUT_EXPO }}
+              className="relative w-28 h-28 sm:w-32 sm:h-32 flex items-center justify-center rounded-[32px] sm:rounded-[36px] overflow-hidden shadow-[0_24px_64px_-16px_rgba(14,165,233,0.28)]"
             >
               <svg
-                width="74"
-                height="74"
+                width="100%"
+                height="100%"
                 viewBox="0 0 64 64"
                 fill="none"
                 xmlns="http://www.w3.org/2000/svg"
-                aria-hidden="true"
-                className="sm:w-[84px] sm:h-[84px]"
+                aria-label="Logo Nexa"
               >
                 <defs>
                   <linearGradient
-                    id={`${uid}-sp-pig`}
-                    x1="10"
-                    y1="16"
-                    x2="54"
-                    y2="54"
+                    id={`${uid}-sp-bg`}
+                    x1="4"
+                    y1="4"
+                    x2="60"
+                    y2="60"
                     gradientUnits="userSpaceOnUse"
                   >
-                    <stop offset="0%" stopColor={theme.from} />
-                    <stop offset="100%" stopColor={theme.to} />
+                    <stop offset="0%" stopColor="#0C1322" />
+                    <stop offset="100%" stopColor="#17233B" />
                   </linearGradient>
+
+                  <radialGradient
+                    id={`${uid}-sp-glow`}
+                    cx="0"
+                    cy="0"
+                    r="1"
+                    gradientUnits="userSpaceOnUse"
+                    gradientTransform="translate(32 32) rotate(90) scale(24)"
+                  >
+                    <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.28" />
+                    <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+                  </radialGradient>
+
                   <linearGradient
-                    id={`${uid}-sp-shade`}
-                    x1="14"
-                    y1="22"
-                    x2="50"
-                    y2="52"
+                    id={`${uid}-sp-arc-a`}
+                    x1="17"
+                    y1="29"
+                    x2="44"
+                    y2="21"
                     gradientUnits="userSpaceOnUse"
                   >
-                    <stop offset="0%" stopColor={theme.to} />
-                    <stop offset="100%" stopColor={theme.from} />
+                    <stop offset="0%" stopColor="#7DD3FC" />
+                    <stop offset="55%" stopColor="#38BDF8" />
+                    <stop offset="100%" stopColor="#6366F1" />
                   </linearGradient>
+
                   <linearGradient
-                    id={`${uid}-sp-gold`}
-                    x1="23"
-                    y1="6"
-                    x2="37"
-                    y2="24"
+                    id={`${uid}-sp-arc-b`}
+                    x1="47"
+                    y1="35"
+                    x2="20"
+                    y2="43"
                     gradientUnits="userSpaceOnUse"
                   >
-                    <stop offset="0%" stopColor="#FEF08A" />
-                    <stop offset="48%" stopColor="#F59E0B" />
-                    <stop offset="100%" stopColor="#B45309" />
+                    <stop offset="0%" stopColor="#5EEAD4" />
+                    <stop offset="55%" stopColor="#2DD4BF" />
+                    <stop offset="100%" stopColor="#818CF8" />
                   </linearGradient>
-                  <clipPath id={`${uid}-sp-coin-clip`}>
-                    <rect x="18" y="4" width="24" height="19.2" />
-                  </clipPath>
+
+                  <radialGradient
+                    id={`${uid}-sp-core`}
+                    cx="0"
+                    cy="0"
+                    r="1"
+                    gradientUnits="userSpaceOnUse"
+                    gradientTransform="translate(30.6 30.6) rotate(45) scale(7.2)"
+                  >
+                    <stop offset="0%" stopColor="#FFFFFF" />
+                    <stop offset="65%" stopColor="#E2E8F0" />
+                    <stop offset="100%" stopColor="#94A3B8" />
+                  </radialGradient>
                 </defs>
 
-                {/* Backing plate */}
-                <motion.rect
-                  initial={{ opacity: 0, scale: 0.85 }}
-                  animate={{ opacity: 0.11, scale: 1 }}
-                  transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-                  style={{ transformOrigin: '32px 32px' }}
-                  x="4"
-                  y="4"
-                  width="56"
-                  height="56"
-                  rx="16"
-                  fill={`url(#${uid}-sp-pig)`}
+                {/* Plate */}
+                <rect
+                  x="0"
+                  y="0"
+                  width="64"
+                  height="64"
+                  rx="18"
+                  fill={`url(#${uid}-sp-bg)`}
+                />
+                <rect
+                  x="0"
+                  y="0"
+                  width="64"
+                  height="64"
+                  rx="18"
+                  fill={`url(#${uid}-sp-glow)`}
+                />
+                <rect
+                  x="0.75"
+                  y="0.75"
+                  width="62.5"
+                  height="62.5"
+                  rx="17.25"
+                  stroke="#FFFFFF"
+                  strokeOpacity="0.14"
+                  strokeWidth="1"
                 />
 
-                {/* Piggy bank body assembling */}
+                {/* Inner precision aperture ring */}
+                <motion.circle
+                  cx="32"
+                  cy="32"
+                  r="8.8"
+                  stroke="#E2E8F0"
+                  strokeOpacity="0.22"
+                  strokeWidth="1"
+                  initial={prefersReduced ? { opacity: 1 } : { opacity: 0, scale: 0.72 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.6, delay: 0.2, ease: EASE_OUT_EXPO }}
+                  style={{ transformOrigin: '32px 32px' }}
+                />
+
+                {/* Slow smooth rotation container for the twin orbital arcs */}
                 <motion.g
-                  initial={{ scale: 0.84, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  transition={{ duration: 0.46, ease: [0.16, 1, 0.3, 1] }}
-                  style={{ transformOrigin: '32px 36px' }}
+                  initial={prefersReduced ? { rotate: 0 } : { rotate: -38 }}
+                  animate={{ rotate: 0 }}
+                  transition={{ duration: 1.05, delay: 0.08, ease: EASE_OUT_EXPO }}
+                  style={{ transformOrigin: '32px 32px' }}
                 >
-                  <path
-                    d="M12.5 34.5C7.8 34.2 7 28.5 10.6 27.6C12.9 27 14 29.4 11.8 30.8"
-                    stroke={`url(#${uid}-sp-pig)`}
-                    strokeWidth="3.2"
+                  {/* Upper-left abstract arc */}
+                  <motion.path
+                    d="M17.23 29.40 A15 15 0 0 1 43.49 22.36"
+                    stroke={`url(#${uid}-sp-arc-a)`}
+                    strokeWidth="6.4"
                     strokeLinecap="round"
+                    initial={prefersReduced ? { pathLength: 1 } : { pathLength: 0, opacity: 0.3 }}
+                    animate={{ pathLength: 1, opacity: 1 }}
+                    transition={{ duration: 0.85, delay: 0.14, ease: EASE_OUT_EXPO }}
                   />
-                  <path
-                    d="M36 22.5L39.5 15.2C40.1 14 41.8 14.1 42.3 15.3L44.2 21.5"
-                    fill={`url(#${uid}-sp-shade)`}
-                  />
-                  <rect x="19" y="44" width="6.5" height="9" rx="3.25" fill={`url(#${uid}-sp-shade)`} />
-                  <rect x="36.5" y="44" width="6.5" height="9" rx="3.25" fill={`url(#${uid}-sp-shade)`} />
-                  <rect x="11.5" y="21.5" width="38.5" height="27" rx="13.5" fill={`url(#${uid}-sp-pig)`} />
-                  <path
-                    d="M32.5 23L36.2 14.5C36.8 13.1 38.7 13.2 39.2 14.6L41.5 22.5"
-                    fill={`url(#${uid}-sp-pig)`}
-                  />
-                  <rect x="44.5" y="29" width="9.5" height="12" rx="4.75" fill={`url(#${uid}-sp-shade)`} />
-                  <circle cx="48.5" cy="33.2" r="1.25" fill="#0F1117" fillOpacity="0.45" />
-                  <circle cx="48.5" cy="37" r="1.25" fill="#0F1117" fillOpacity="0.45" />
-                  <circle cx="41" cy="29.5" r="2.1" fill="#FFFFFF" />
-                  <circle cx="41.4" cy="29.3" r="0.95" fill="#0F1117" />
-                  <rect x="21.5" y="21.6" width="16" height="3.2" rx="1.6" fill="#0F1117" fillOpacity="0.55" />
-                  <path
-                    d="M17.5 39.5C19.5 42.5 23.5 44.2 28.5 44.2"
-                    stroke="#FFFFFF"
-                    strokeOpacity="0.28"
-                    strokeWidth="2.2"
+
+                  {/* Lower-right symmetrical counter-arc */}
+                  <motion.path
+                    d="M46.77 34.60 A15 15 0 0 1 20.51 41.64"
+                    stroke={`url(#${uid}-sp-arc-b)`}
+                    strokeWidth="6.4"
                     strokeLinecap="round"
+                    initial={prefersReduced ? { pathLength: 1 } : { pathLength: 0, opacity: 0.3 }}
+                    animate={{ pathLength: 1, opacity: 1 }}
+                    transition={{ duration: 0.85, delay: 0.24, ease: EASE_OUT_EXPO }}
                   />
                 </motion.g>
 
-                {/* Gold coin sliding smoothly down into the piggy-bank slot */}
-                <g clipPath={`url(#${uid}-sp-coin-clip)`}>
-                  <motion.g
-                    initial={{ y: -15, opacity: 0, scale: 0.8 }}
-                    animate={{ y: 0, opacity: 1, scale: 1 }}
-                    transition={{ duration: 0.54, delay: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                    style={{ transformOrigin: '29.5px 17.2px' }}
-                  >
-                    <circle cx="29.5" cy="17.2" r="7.4" fill={`url(#${uid}-sp-gold)`} />
-                    <circle
-                      cx="29.5"
-                      cy="17.2"
-                      r="5.1"
-                      stroke="#FEF9C3"
-                      strokeOpacity="0.72"
-                      strokeWidth="1.2"
-                    />
-                    <rect
-                      x="28.6"
-                      y="13.8"
-                      width="1.8"
-                      height="6.8"
-                      rx="0.9"
-                      fill="#FEF9C3"
-                      fillOpacity="0.85"
-                    />
-                  </motion.g>
-                </g>
+                {/* Central luminous pearl node */}
+                <motion.circle
+                  cx="32"
+                  cy="32"
+                  r="4.6"
+                  fill={`url(#${uid}-sp-core)`}
+                  initial={prefersReduced ? { scale: 1, opacity: 1 } : { scale: 0, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{
+                    type: 'spring',
+                    stiffness: 260,
+                    damping: 22,
+                    delay: 0.42,
+                  }}
+                  style={{ transformOrigin: '32px 32px' }}
+                />
               </svg>
 
-              {/* Diagonal theme shimmer sweep */}
-              <motion.div
-                initial={{ x: '-140%' }}
-                animate={{ x: '240%' }}
-                transition={{ duration: 0.72, delay: 0.5, ease: [0.16, 1, 0.3, 1] }}
-                className="absolute inset-y-0 w-12 skew-x-[-22deg] pointer-events-none"
-                style={{
-                  background:
-                    'linear-gradient(90deg, transparent, rgba(255,255,255,0.65), transparent)',
-                }}
-              />
+              {/* Single silky diagonal sheen sweep */}
+              {!prefersReduced && (
+                <motion.div
+                  aria-hidden="true"
+                  initial={{ x: '-160%' }}
+                  animate={{ x: '260%' }}
+                  transition={{ duration: 0.88, delay: 0.72, ease: EASE_OUT_EXPO }}
+                  className="absolute inset-y-0 w-14 skew-x-[-22deg] pointer-events-none"
+                  style={{
+                    background:
+                      'linear-gradient(90deg, transparent, rgba(255,255,255,0.28), transparent)',
+                  }}
+                />
+              )}
             </motion.div>
 
+            {/* Brand Wordmark & Calm Progress Hairline */}
             <motion.div
-              initial={{ opacity: 0, y: 10 }}
+              initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.42, delay: 0.36, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-4 sm:mt-5 text-center"
+              transition={{ duration: 0.6, delay: 0.44, ease: EASE_OUT_EXPO }}
+              className="mt-6 text-center"
             >
-              <p className="text-xl sm:text-2xl font-extrabold tracking-tight">DuoKas</p>
-              <p className="text-xs text-[var(--dk-text-subtle)] mt-1">
+              <p className="text-3xl sm:text-[34px] font-bold tracking-[0.14em] text-slate-50 leading-none pl-[0.14em]">
+                NEXA
+              </p>
+              <p className="text-xs sm:text-[13px] font-medium tracking-[0.04em] text-slate-400 mt-2.5">
                 Keuangan &amp; Tabungan Bersama
               </p>
 
-              <div className="mt-4 w-32 h-1 rounded-full bg-[var(--dk-border)] mx-auto overflow-hidden">
+              <div className="mt-6 w-28 sm:w-32 h-[2px] rounded-full bg-white/10 mx-auto overflow-hidden">
                 <motion.div
                   initial={{ scaleX: 0 }}
                   animate={{ scaleX: 1 }}
-                  transition={{ duration: 1.05, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
-                  style={{ transformOrigin: 'left', background: theme.gradient }}
+                  transition={{
+                    duration: prefersReduced ? 0.4 : 1.25,
+                    delay: 0.2,
+                    ease: EASE_OUT_EXPO,
+                  }}
+                  style={{
+                    transformOrigin: 'left',
+                    background: 'linear-gradient(90deg, #38BDF8, #2DD4BF, #6366F1)',
+                  }}
                   className="h-full w-full rounded-full"
                 />
               </div>

@@ -15,7 +15,7 @@ import {
 import { CreateRoomWithSessionResult, RoomSessionTicket } from '../hooks/useDuoKasStore';
 import { GradientTheme, RoomConfig, SavedRoomLink } from '../types';
 import { formatNumberInput, normalizeRoomCode, parseNumberInput } from '../utils/format';
-import { DuoKasLogo } from './DuoKasLogo';
+import { NexaLogo } from './NexaLogo';
 
 interface RoomLobbyProps {
   theme: GradientTheme;
@@ -193,8 +193,8 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
           className="my-auto w-full max-w-md dk-surface border border-[var(--dk-border)] rounded-3xl p-5 sm:p-8 shadow-sm text-center"
         >
           <div className="flex items-center justify-center gap-2.5 mb-4">
-            <DuoKasLogo size={38} theme={theme} />
-            <span className="text-xl font-extrabold tracking-tight">DuoKas</span>
+            <NexaLogo size={38} />
+            <span className="text-xl font-extrabold tracking-tight">Nexa</span>
           </div>
 
           <div
@@ -264,8 +264,8 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
         {/* Brand header */}
         <div className="flex flex-col items-center text-center mb-5">
           <div className="flex items-center gap-2.5 mb-2">
-            <DuoKasLogo size={40} theme={theme} />
-            <span className="text-2xl font-extrabold tracking-tight">DuoKas</span>
+            <NexaLogo size={40} />
+            <span className="text-2xl font-extrabold tracking-tight">Nexa</span>
           </div>
           <p className="text-xs sm:text-sm text-[var(--dk-text-subtle)] max-w-sm leading-relaxed">
             Lobby Multi-Room — buat room baru untuk mulai dari awal, atau gabung menggunakan Kode Room &amp; PIN yang sudah ada.

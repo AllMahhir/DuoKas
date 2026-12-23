@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { AlertCircle, ArrowLeft, Check, Lock, UserCheck } from 'lucide-react';
 import { GradientTheme, MutationResult, UserId, UserProfile } from '../types';
-import { DuoKasLogo } from './DuoKasLogo';
+import { NexaLogo } from './NexaLogo';
 
 interface RoleSelectGateProps {
   theme: GradientTheme;
@@ -41,13 +41,13 @@ export const RoleSelectGate: React.FC<RoleSelectGateProps> = ({
       >
         <div className="flex flex-col items-center text-center">
           <div className="flex items-center gap-2.5 mb-3">
-            <DuoKasLogo size={38} theme={theme} />
-            <span className="text-xl font-extrabold tracking-tight">DuoKas</span>
+            <NexaLogo size={38} />
+            <span className="text-xl font-extrabold tracking-tight">Nexa</span>
           </div>
 
           {roomCode && (
             <p className="text-xs font-semibold text-[var(--dk-text-subtle)] mb-4">
-              {roomName || 'Room DuoKas'} · Kode{' '}
+              {roomName || 'Room Nexa'} · Kode{' '}
               <span className="font-mono-num font-bold text-[var(--dk-text)]">{roomCode}</span>
             </p>
           )}

@@ -795,7 +795,7 @@ export const SettingsRecapView: React.FC<SettingsRecapViewProps> = ({
             <h2 className="text-base font-bold">PIN Akses Bersama (4–6 Digit)</h2>
           </div>
           <p className="text-xs text-[var(--dk-text-subtle)]">
-            Mengubah PIN akan berlaku untuk seluruh perangkat yang terhubung ke DuoKas.
+            Mengubah PIN akan berlaku untuk seluruh perangkat yang terhubung ke Nexa.
           </p>
 
           <form onSubmit={handleSavePin} className="space-y-3">

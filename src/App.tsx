@@ -166,7 +166,6 @@ export default function App() {
     <div className="min-h-dvh dk-bg text-[var(--dk-text)] overflow-x-clip">
       {showSplash && (
         <SplashScreen
-          theme={activeTheme}
           isDataReady={!store.loading}
           onComplete={handleSplashComplete}
         />

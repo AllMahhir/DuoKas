@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duokas-pwa-v6';
+const CACHE_NAME = 'nexa-pwa-v1';
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',

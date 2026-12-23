@@ -289,7 +289,7 @@ export function useDuoKasStore() {
                   const data = d.data();
                   return {
                     room_code: String(data.room_code || d.id),
-                    room_name: String(data.room_name || 'Room DuoKas'),
+                    room_name: String(data.room_name || 'Room Nexa'),
                     role: (data.role === 'user_1' || data.role === 'user_2'
                       ? data.role
                       : 'pending') as 'pending' | UserId,
@@ -383,7 +383,7 @@ export function useDuoKasStore() {
           const data = d.data();
           return {
             room_code: String(data.room_code || d.id),
-            room_name: String(data.room_name || 'Room DuoKas'),
+            room_name: String(data.room_name || 'Room Nexa'),
             role: (data.role === 'user_1' || data.role === 'user_2'
               ? data.role
               : 'pending') as 'pending' | UserId,

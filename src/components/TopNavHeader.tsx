@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { GradientTheme, NavSection, SyncStatus, UserId, UserProfile } from '../types';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { DuoKasLogo } from './DuoKasLogo';
+import { NexaLogo } from './NexaLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopNavHeaderProps {
@@ -150,7 +150,7 @@ export const TopNavHeader: React.FC<TopNavHeaderProps> = ({
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--dk-border)] bg-[var(--dk-bg)]/88 backdrop-blur-md pt-[env(safe-area-inset-top)]">
       <div className="max-w-6xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
-        {/* Left: Square corner navigation button + DuoKas Brand */}
+        {/* Left: Square corner navigation button + Nexa Brand */}
         <div className="flex items-center gap-2.5 sm:gap-3 relative min-w-0" ref={menuContainerRef}>
           <button
             type="button"
@@ -170,9 +170,9 @@ export const TopNavHeader: React.FC<TopNavHeaderProps> = ({
             }}
             className="flex items-center gap-2.5 cursor-pointer shrink-0"
           >
-            <DuoKasLogo size={32} theme={theme} />
+            <NexaLogo size={32} />
             <span className="text-lg font-extrabold tracking-tight whitespace-nowrap">
-              DuoKas
+              Nexa
             </span>
           </button>
 
@@ -180,7 +180,7 @@ export const TopNavHeader: React.FC<TopNavHeaderProps> = ({
           <AnimatePresence>
             {menuOpen && (
               <motion.nav
-                aria-label="Menu utama DuoKas"
+                aria-label="Menu utama Nexa"
                 initial={{ opacity: 0, y: -10, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8, scale: 0.96 }}
@@ -190,7 +190,7 @@ export const TopNavHeader: React.FC<TopNavHeaderProps> = ({
                 <div className="px-3 py-2 mb-1.5 border-b border-[var(--dk-border)] space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-[var(--dk-text)] truncate">
-                      {roomName || 'Room DuoKas'}
+                      {roomName || 'Room Nexa'}
                     </span>
                     <button
                       type="button"
